@@ -54,19 +54,21 @@ export const ClearAllModal: React.FC<ClearAllModalProps> = ({
         </div>
 
         {/* Action Buttons */}
-        <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5">
+        <div className="px-6 py-3.5 bg-[#F8FAFC] border-t border-slate-200 flex items-center justify-end gap-2.5">
           <button
+            type="button"
             onClick={onClose}
-            className="cursor-pointer px-4 py-2 text-xs font-bold text-slate-600 hover:text-slate-800 hover:bg-slate-200 rounded-lg transition-colors"
+            className="cursor-pointer min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-700 hover:text-slate-900 hover:bg-slate-200 rounded-lg transition-colors"
           >
             Cancel (বাতিল)
           </button>
           <button
+            type="button"
             onClick={() => {
               onConfirm();
               onClose();
             }}
-            className="cursor-pointer inline-flex items-center gap-1.5 px-4 py-2 text-xs font-extrabold text-white bg-rose-600 hover:bg-rose-700 active:bg-rose-800 rounded-lg shadow-sm transition-all"
+            className="cursor-pointer min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 active:bg-rose-800 rounded-lg transition-colors"
           >
             <Trash2 className="w-4 h-4" />
             <span>Yes, All Clear (সব মুছুন)</span>

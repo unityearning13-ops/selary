@@ -1,20 +1,21 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   FileText,
+  FileSpreadsheet,
   Image as ImageIcon,
   Printer,
   Settings,
   Eye,
   Edit3,
-  CheckCircle2,
   Layers,
   Loader2,
-  Trash2,
   Trophy,
   ChevronDown,
-  Crown,
-  Award,
+  Download,
   Users,
+  UserCheck,
+  GraduationCap,
+  X,
 } from 'lucide-react';
 
 export type ViewMode = 'both' | 'editor' | 'preview' | 'ranking';
@@ -24,10 +25,18 @@ interface NavbarProps {
   onViewModeChange: (mode: ViewMode) => void;
   onDownloadPDF: () => void;
   onDownloadImage: () => void;
-  onDownloadSalarySheet?: (target: 'all' | 'leaders' | 'trainers', format: 'pdf' | 'image') => void;
+  onDownloadSalarySheet: (
+    target: 'all' | 'leaders' | 'trainers',
+    format: 'pdf' | 'image',
+    styleVariant?: 'official' | 'compact'
+  ) => void;
+  onDownloadCSV: (target: 'all' | 'leaders' | 'trainers') => void;
+  salarySheetStyle: 'official' | 'compact';
+  onSalarySheetStyleChange: (style: 'official' | 'compact') => void;
   onPrint: () => void;
   onOpenSettings: () => void;
-  onAllClear: () => void;
+  leaderCount: number;
+  trainerCount: number;
   isDownloadingPDF: boolean;
   isDownloadingImage: boolean;
 }
@@ -38,277 +47,407 @@ export const Navbar: React.FC<NavbarProps> = ({
   onDownloadPDF,
   onDownloadImage,
   onDownloadSalarySheet,
+  onDownloadCSV,
+  salarySheetStyle,
+  onSalarySheetStyleChange,
   onPrint,
   onOpenSettings,
-  onAllClear,
+  leaderCount,
+  trainerCount,
   isDownloadingPDF,
   isDownloadingImage,
 }) => {
-  const [isPdfMenuOpen, setIsPdfMenuOpen] = useState(false);
-  const [isImageMenuOpen, setIsImageMenuOpen] = useState(false);
+  const [isDownloadOpen, setIsDownloadOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  const isBusy = isDownloadingPDF || isDownloadingImage;
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setIsDownloadOpen(false);
+      }
+    };
+    if (isDownloadOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isDownloadOpen]);
 
   const handleSalaryExport = (target: 'all' | 'leaders' | 'trainers', format: 'pdf' | 'image') => {
-    if (onDownloadSalarySheet) {
-      onDownloadSalarySheet(target, format);
-    } else {
-      if (format === 'pdf') onDownloadPDF();
-      else onDownloadImage();
-    }
-    setIsPdfMenuOpen(false);
-    setIsImageMenuOpen(false);
+    setIsDownloadOpen(false);
+    onDownloadSalarySheet(target, format, salarySheetStyle);
+  };
+
+  const handleCsvExport = (target: 'all' | 'leaders' | 'trainers') => {
+    setIsDownloadOpen(false);
+    onDownloadCSV(target);
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-slate-900 border-b border-slate-800 text-white shadow-md no-print">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col md:flex-row items-center justify-between py-3 gap-3">
-          {/* Brand & Title */}
-          <div className="flex items-center gap-3 w-full md:w-auto justify-between md:justify-start">
-            <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-emerald-500 flex items-center justify-center shadow-md shadow-blue-500/20 text-white font-black text-lg">
-                U
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-extrabold text-sm sm:text-base tracking-wider text-white">
-                    UNITY EARNING <span className="text-sky-400">E-LEARNING</span> PLATFORM
-                  </span>
-                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                    <CheckCircle2 className="w-3 h-3 mr-1" />
-                    LIVE CALCULATOR
-                  </span>
-                </div>
-                <div className="text-xs text-slate-400 font-medium">
-                  Official Salary Sheet Generator • Admin: JIHADUL ISLAM
-                </div>
-              </div>
-            </div>
+    <>
+      {/* Top Bar: Clean 3-Zone Formal Navigation */}
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 no-print">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-4 md:gap-8">
+          {/* Zone 1: Single-line Brand Wordmark */}
+          <button
+            type="button"
+            onClick={() => onViewModeChange('preview')}
+            className="cursor-pointer text-left font-bold tracking-tight text-slate-950 text-base sm:text-lg whitespace-nowrap shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0F2942] rounded"
+          >
+            UNITY EARNING
+          </button>
 
-            {/* Mobile Actions */}
-            <div className="flex items-center gap-1.5 md:hidden">
-              <button
-                onClick={onAllClear}
-                className="p-2 text-rose-300 hover:text-white rounded-lg hover:bg-rose-900/40"
-                title="All Clear Form"
-              >
-                <Trash2 className="w-5 h-5" />
-              </button>
-              <button
-                onClick={onOpenSettings}
-                className="p-2 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800"
-                title="Settings"
-              >
-                <Settings className="w-5 h-5" />
-              </button>
-            </div>
-          </div>
-
-          {/* View Mode Toggle */}
-          <div className="flex items-center bg-slate-800/80 p-1 rounded-lg border border-slate-700/80 text-xs font-semibold">
+          {/* Zone 2: Clean Desktop Navigation Links */}
+          <nav className="hidden md:flex items-center gap-7 h-full">
             <button
+              type="button"
               onClick={() => onViewModeChange('preview')}
-              className={`cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md transition-all ${
+              className={`cursor-pointer h-full inline-flex items-center gap-1.5 text-sm whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                 viewMode === 'preview'
-                  ? 'bg-blue-600 text-white shadow-xs font-bold'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'border-[#0F2942] text-[#0F2942] font-semibold'
+                  : 'border-transparent text-slate-600 hover:text-slate-950 font-medium'
               }`}
             >
-              <Eye className="w-3.5 h-3.5" />
-              <span>Document Preview</span>
+              <Eye className="w-4 h-4" />
+              <span>Salary Sheet</span>
             </button>
 
             <button
+              type="button"
               onClick={() => onViewModeChange('editor')}
-              className={`cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md transition-all ${
+              className={`cursor-pointer h-full inline-flex items-center gap-1.5 text-sm whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                 viewMode === 'editor'
-                  ? 'bg-blue-600 text-white shadow-xs font-bold'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'border-[#0F2942] text-[#0F2942] font-semibold'
+                  : 'border-transparent text-slate-600 hover:text-slate-950 font-medium'
               }`}
             >
-              <Edit3 className="w-3.5 h-3.5" />
-              <span>Admin Editor</span>
+              <Edit3 className="w-4 h-4" />
+              <span>Editor</span>
             </button>
 
             <button
+              type="button"
               onClick={() => onViewModeChange('both')}
-              className={`cursor-pointer hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md transition-all ${
+              className={`cursor-pointer hidden lg:inline-flex h-full items-center gap-1.5 text-sm whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                 viewMode === 'both'
-                  ? 'bg-blue-600 text-white shadow-xs font-bold'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'border-[#0F2942] text-[#0F2942] font-semibold'
+                  : 'border-transparent text-slate-600 hover:text-slate-950 font-medium'
               }`}
             >
-              <Layers className="w-3.5 h-3.5" />
+              <Layers className="w-4 h-4" />
               <span>Split View</span>
             </button>
 
             <button
+              type="button"
               onClick={() => onViewModeChange('ranking')}
-              className={`cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md transition-all ${
+              className={`cursor-pointer h-full inline-flex items-center gap-1.5 text-sm whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                 viewMode === 'ranking'
-                  ? 'bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-black shadow-md shadow-amber-500/20'
-                  : 'text-amber-400 hover:text-amber-300 hover:bg-amber-950/40 font-bold'
+                  ? 'border-[#0F2942] text-[#0F2942] font-semibold'
+                  : 'border-transparent text-slate-600 hover:text-slate-950 font-medium'
               }`}
             >
-              <Trophy className="w-3.5 h-3.5 fill-current" />
-              <span>🏆 র‍্যাঙ্কিং</span>
+              <Trophy className="w-4 h-4" />
+              <span>Ranking</span>
             </button>
-          </div>
+          </nav>
 
-          {/* Primary Action Buttons: ALL CLEAR, DOWNLOAD PDF (Separate & Combined), DOWNLOAD IMAGE, PRINT */}
-          <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-            {/* ALL CLEAR BUTTON */}
+          {/* Zone 3: Primary Unified Top Download Action */}
+          <div className="relative flex items-center gap-2 shrink-0" ref={menuRef}>
             <button
-              onClick={onAllClear}
-              className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold text-rose-300 hover:text-white bg-rose-950/40 hover:bg-rose-900/80 border border-rose-800/60 transition-all shadow-xs"
-              title="Clear all rows to enter fresh salary data (All Clear)"
+              type="button"
+              onClick={() => setIsDownloadOpen((prev) => !prev)}
+              disabled={isBusy}
+              className="cursor-pointer inline-flex items-center gap-2 px-3.5 sm:px-4 min-h-[40px] rounded-lg text-xs sm:text-sm font-semibold bg-[#0F2942] hover:bg-[#173A5C] active:bg-[#0B1E30] text-white transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#0F2942]"
             >
-              <Trash2 className="w-3.5 h-3.5 text-rose-400" />
-              <span>ALL CLEAR</span>
+              {isBusy ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Preparing...</span>
+                </>
+              ) : (
+                <>
+                  <Download className="w-4 h-4" />
+                  <span>Download</span>
+                  <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-150 ${isDownloadOpen ? 'rotate-180' : ''}`} />
+                </>
+              )}
             </button>
 
-            {/* DOWNLOAD PDF with Dropdown */}
-            <div className="relative">
-              <div className="inline-flex rounded-lg shadow-sm">
-                <button
-                  onClick={onDownloadPDF}
-                  disabled={isDownloadingPDF}
-                  className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-l-lg text-xs font-extrabold uppercase tracking-wider bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white transition-all disabled:opacity-60 disabled:cursor-not-allowed"
-                  title="Download PDF"
-                >
-                  {isDownloadingPDF ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Generating...</span>
-                    </>
-                  ) : (
-                    <>
-                      <FileText className="w-3.5 h-3.5 text-rose-200" />
-                      <span>DOWNLOAD PDF</span>
-                    </>
-                  )}
-                </button>
-                <button
-                  onClick={() => setIsPdfMenuOpen(!isPdfMenuOpen)}
-                  disabled={isDownloadingPDF}
-                  className="cursor-pointer px-2 py-2 bg-rose-700 hover:bg-rose-800 text-white rounded-r-lg border-l border-rose-500/50 transition-colors"
-                  title="PDF Download Options (আলাদা ও একসাথে)"
-                >
-                  <ChevronDown className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              {isPdfMenuOpen && (
-                <div className="absolute right-0 top-full mt-1.5 w-60 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl p-2 z-50 text-white space-y-1 text-xs animate-in fade-in zoom-in-95 duration-100">
-                  <div className="text-[10px] uppercase font-bold text-slate-400 px-2 py-1 border-b border-slate-800">
-                    PDF ডাউনলোড অপশন
+            {/* Clean Organized Download Popover: Separate (TL / TT) & Combined (Both) */}
+            {isDownloadOpen && (
+              <div className="absolute right-0 top-full mt-2 w-[min(340px,calc(100vw-1.5rem))] bg-white border border-slate-200 rounded-xl shadow-lg p-3 z-50 text-slate-900">
+                <div className="flex items-center justify-between pb-2.5 mb-2.5 border-b border-slate-100">
+                  <div>
+                    <h3 className="text-xs font-bold text-slate-900">
+                      Download Options (ডাউনলোড)
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      আলাদা বা একসাথে PDF ও ইমেজ ডাউনলোড করুন
+                    </p>
                   </div>
                   <button
-                    onClick={() => handleSalaryExport('all', 'pdf')}
-                    className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-800 font-bold flex items-center gap-2 text-white"
+                    type="button"
+                    onClick={() => setIsDownloadOpen(false)}
+                    className="cursor-pointer p-1.5 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                    aria-label="Close download menu"
                   >
-                    <Users className="w-3.5 h-3.5 text-purple-400" />
-                    <span>🌐 উভয় একসাথে (সম্পূর্ণ শিট)</span>
-                  </button>
-                  <button
-                    onClick={() => handleSalaryExport('leaders', 'pdf')}
-                    className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-800 font-bold flex items-center gap-2 text-blue-300"
-                  >
-                    <Crown className="w-3.5 h-3.5 text-amber-300" />
-                    <span>👑 শুধু টিম লিডার শিট</span>
-                  </button>
-                  <button
-                    onClick={() => handleSalaryExport('trainers', 'pdf')}
-                    className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-800 font-bold flex items-center gap-2 text-emerald-300"
-                  >
-                    <Award className="w-3.5 h-3.5 text-emerald-300" />
-                    <span>⚡ শুধু টিম ট্রেইনার শিট</span>
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
-              )}
-            </div>
 
-            {/* DOWNLOAD IMAGE with Dropdown */}
-            <div className="relative">
-              <div className="inline-flex rounded-lg shadow-sm">
+                {/* Design Format Selector: Official Excel vs Compact Clean Table (Applies to Sheet & Ranking) */}
+                <div className="mb-3">
+                  <div className="text-[11px] font-semibold text-slate-600 mb-1.5">
+                    Design Format (ডিজাইন ফরম্যাট)
+                  </div>
+                  <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100 border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => onSalarySheetStyleChange('official')}
+                      className={`cursor-pointer py-1.5 px-2 rounded-md text-[11px] font-semibold transition-colors ${
+                        salarySheetStyle === 'official'
+                          ? 'bg-[#0F2942] text-white'
+                          : 'text-slate-600 hover:text-slate-950'
+                      }`}
+                    >
+                      Official Style
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSalarySheetStyleChange('compact')}
+                      className={`cursor-pointer py-1.5 px-2 rounded-md text-[11px] font-semibold transition-colors ${
+                        salarySheetStyle === 'compact'
+                          ? 'bg-[#33475B] text-white'
+                          : 'text-slate-600 hover:text-slate-950'
+                      }`}
+                    >
+                      Compact (সাদা-স্লেট)
+                    </button>
+                  </div>
+                </div>
+
+                {/* Contextual Ranking Export if currently on Ranking view */}
+                {viewMode === 'ranking' && (
+                  <div className="mb-3 pb-3 border-b border-slate-100">
+                    <div className="text-[11px] font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
+                      <Trophy className="w-3.5 h-3.5 text-amber-600" />
+                      <span>Active Ranking Poster</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsDownloadOpen(false);
+                          onDownloadPDF();
+                        }}
+                        className="cursor-pointer min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <FileText className="w-3.5 h-3.5 text-rose-700" />
+                        <span>Ranking PDF</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsDownloadOpen(false);
+                          onDownloadImage();
+                        }}
+                        className="cursor-pointer min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>Ranking Image</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-2.5">
+                  {/* 1. Combined Both Together */}
+                  <div className="p-2.5 rounded-lg bg-[#F8FAFC] border border-slate-200">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-xs font-bold text-[#0F2942] flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-[#0F2942]" />
+                        <span>উভয় একসাথে (Combined)</span>
+                      </span>
+                      <span className="text-[11px] text-slate-500 tabular-nums">
+                        {leaderCount + trainerCount} staff
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleSalaryExport('all', 'pdf')}
+                        className="cursor-pointer min-h-[36px] px-2 py-1.5 rounded-md bg-[#0F2942] hover:bg-[#173A5C] text-white text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>PDF</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSalaryExport('all', 'image')}
+                        className="cursor-pointer min-h-[36px] px-2 py-1.5 rounded-md bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>Image</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCsvExport('all')}
+                        className="cursor-pointer min-h-[36px] px-2 py-1.5 rounded-md bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5 text-[#33475B]" />
+                        <span>CSV</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 2. Team Leaders Only */}
+                  <div className="p-2.5 rounded-lg bg-white border border-slate-200">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <UserCheck className="w-3.5 h-3.5 text-[#1E40AF]" />
+                        <span>শুধু টিম লিডার (Leaders)</span>
+                      </span>
+                      <span className="text-[11px] text-slate-500 tabular-nums">
+                        {leaderCount} staff
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleSalaryExport('leaders', 'pdf')}
+                        className="cursor-pointer min-h-[36px] px-2 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>PDF</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSalaryExport('leaders', 'image')}
+                        className="cursor-pointer min-h-[36px] px-2 py-1.5 rounded-md bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5 text-[#1E40AF]" />
+                        <span>Image</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCsvExport('leaders')}
+                        className="cursor-pointer min-h-[36px] px-2 py-1.5 rounded-md bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5 text-[#33475B]" />
+                        <span>CSV</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 3. Team Trainers Only */}
+                  <div className="p-2.5 rounded-lg bg-white border border-slate-200">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <GraduationCap className="w-3.5 h-3.5 text-[#14532D]" />
+                        <span>শুধু টিম ট্রেইনার (Trainers)</span>
+                      </span>
+                      <span className="text-[11px] text-slate-500 tabular-nums">
+                        {trainerCount} staff
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleSalaryExport('trainers', 'pdf')}
+                        className="cursor-pointer min-h-[36px] px-2 py-1.5 rounded-md bg-[#14532D] hover:bg-[#166534] text-white text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>PDF</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSalaryExport('trainers', 'image')}
+                        className="cursor-pointer min-h-[36px] px-2 py-1.5 rounded-md bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5 text-[#14532D]" />
+                        <span>Image</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCsvExport('trainers')}
+                        className="cursor-pointer min-h-[36px] px-2 py-1.5 rounded-md bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5 text-[#33475B]" />
+                        <span>CSV</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Print Action */}
                 <button
-                  onClick={onDownloadImage}
-                  disabled={isDownloadingImage}
-                  className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-l-lg text-xs font-extrabold uppercase tracking-wider bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white transition-all disabled:opacity-60 disabled:cursor-not-allowed"
-                  title="Download Image"
+                  type="button"
+                  onClick={() => {
+                    setIsDownloadOpen(false);
+                    onPrint();
+                  }}
+                  className="cursor-pointer mt-2.5 w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
                 >
-                  {isDownloadingImage ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Capturing...</span>
-                    </>
-                  ) : (
-                    <>
-                      <ImageIcon className="w-3.5 h-3.5 text-emerald-200" />
-                      <span>DOWNLOAD IMAGE</span>
-                    </>
-                  )}
-                </button>
-                <button
-                  onClick={() => setIsImageMenuOpen(!isImageMenuOpen)}
-                  disabled={isDownloadingImage}
-                  className="cursor-pointer px-2 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-r-lg border-l border-emerald-500/50 transition-colors"
-                  title="Image Download Options (আলাদা ও একসাথে)"
-                >
-                  <ChevronDown className="w-3.5 h-3.5" />
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print Document</span>
                 </button>
               </div>
-
-              {isImageMenuOpen && (
-                <div className="absolute right-0 top-full mt-1.5 w-60 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl p-2 z-50 text-white space-y-1 text-xs animate-in fade-in zoom-in-95 duration-100">
-                  <div className="text-[10px] uppercase font-bold text-slate-400 px-2 py-1 border-b border-slate-800">
-                    ইমেজ (PNG) ডাউনলোড অপশন
-                  </div>
-                  <button
-                    onClick={() => handleSalaryExport('all', 'image')}
-                    className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-800 font-bold flex items-center gap-2 text-white"
-                  >
-                    <Users className="w-3.5 h-3.5 text-purple-400" />
-                    <span>🌐 উভয় একসাথে (সম্পূর্ণ শিট)</span>
-                  </button>
-                  <button
-                    onClick={() => handleSalaryExport('leaders', 'image')}
-                    className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-800 font-bold flex items-center gap-2 text-blue-300"
-                  >
-                    <Crown className="w-3.5 h-3.5 text-amber-300" />
-                    <span>👑 শুধু টিম লিডার শিট</span>
-                  </button>
-                  <button
-                    onClick={() => handleSalaryExport('trainers', 'image')}
-                    className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-800 font-bold flex items-center gap-2 text-emerald-300"
-                  >
-                    <Award className="w-3.5 h-3.5 text-emerald-300" />
-                    <span>⚡ শুধু টিম ট্রেইনার শিট</span>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* PRINT */}
-            <button
-              onClick={onPrint}
-              className="cursor-pointer hidden sm:inline-flex items-center gap-1 px-3 py-2 rounded-lg text-xs font-bold text-slate-300 hover:text-white hover:bg-slate-800 transition-colors border border-slate-700"
-              title="Print document or Save via Browser Print"
-            >
-              <Printer className="w-4 h-4" />
-              <span>PRINT</span>
-            </button>
-
-            {/* SETTINGS */}
-            <button
-              onClick={onOpenSettings}
-              className="cursor-pointer hidden md:inline-flex items-center p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors border border-slate-700/80"
-              title="Document & Admin Settings"
-            >
-              <Settings className="w-4 h-4" />
-            </button>
+            )}
           </div>
         </div>
-      </div>
-    </header>
+      </header>
+
+      {/* Mobile Bottom Thumb-Zone Tab Bar (Strictly <= 56px + safe area) */}
+      <nav
+        aria-label="Mobile Navigation"
+        className="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe no-print"
+      >
+        <div className="grid grid-cols-4 h-14">
+          <button
+            type="button"
+            onClick={() => onViewModeChange('preview')}
+            className={`cursor-pointer flex flex-col items-center justify-center gap-0.5 min-h-[44px] transition-colors ${
+              viewMode === 'preview' ? 'text-[#0F2942] font-bold' : 'text-slate-500 font-medium'
+            }`}
+          >
+            <Eye className="w-5 h-5" />
+            <span className="text-[10px] leading-none">Sheet</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onViewModeChange('editor')}
+            className={`cursor-pointer flex flex-col items-center justify-center gap-0.5 min-h-[44px] transition-colors ${
+              viewMode === 'editor' ? 'text-[#0F2942] font-bold' : 'text-slate-500 font-medium'
+            }`}
+          >
+            <Edit3 className="w-5 h-5" />
+            <span className="text-[10px] leading-none">Editor</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onViewModeChange('ranking')}
+            className={`cursor-pointer flex flex-col items-center justify-center gap-0.5 min-h-[44px] transition-colors ${
+              viewMode === 'ranking' ? 'text-[#0F2942] font-bold' : 'text-slate-500 font-medium'
+            }`}
+          >
+            <Trophy className="w-5 h-5" />
+            <span className="text-[10px] leading-none">Ranking</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="cursor-pointer flex flex-col items-center justify-center gap-0.5 min-h-[44px] text-slate-500 hover:text-slate-900 font-medium transition-colors"
+          >
+            <Settings className="w-5 h-5" />
+            <span className="text-[10px] leading-none">Settings</span>
+          </button>
+        </div>
+      </nav>
+    </>
   );
 };

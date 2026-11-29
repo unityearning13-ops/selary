@@ -36,20 +36,21 @@ export const DocumentSettingsModal: React.FC<DocumentSettingsModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
       <div className="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-        <div className="px-6 py-4 bg-slate-900 text-white flex justify-between items-center">
+        <div className="px-5 sm:px-6 py-4 bg-[#0F2942] text-white flex justify-between items-center">
           <div className="flex items-center gap-2 font-bold text-base">
-            <Shield className="w-5 h-5 text-blue-400" />
+            <Shield className="w-5 h-5 text-slate-300" />
             <span>Document & Admin Settings</span>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="cursor-pointer p-1 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className="cursor-pointer p-1.5 rounded-md text-slate-300 hover:text-white hover:bg-white/10 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-4">
           <div>
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1">
               Company Name
@@ -60,7 +61,7 @@ export const DocumentSettingsModal: React.FC<DocumentSettingsModalProps> = ({
                 type="text"
                 value={formData.companyName}
                 onChange={(e) => setFormData({ ...formData, companyName: e.target.value })}
-                className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-bold uppercase"
+                className="w-full min-h-[42px] pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-hidden focus:border-[#0F2942] font-bold uppercase"
               />
             </div>
           </div>
@@ -73,11 +74,11 @@ export const DocumentSettingsModal: React.FC<DocumentSettingsModalProps> = ({
               type="text"
               value={formData.documentTitle}
               onChange={(e) => setFormData({ ...formData, documentTitle: e.target.value })}
-              className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-bold uppercase"
+              className="w-full min-h-[42px] px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-hidden focus:border-[#0F2942] font-bold uppercase"
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1">
                 Disbursement Period / Month
@@ -89,7 +90,7 @@ export const DocumentSettingsModal: React.FC<DocumentSettingsModalProps> = ({
                   value={formData.periodMonth}
                   onChange={(e) => setFormData({ ...formData, periodMonth: e.target.value })}
                   placeholder="e.g. September 2026"
-                  className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 font-semibold"
+                  className="w-full min-h-[42px] pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-hidden focus:border-[#0F2942] font-semibold"
                 />
               </div>
             </div>
@@ -102,7 +103,7 @@ export const DocumentSettingsModal: React.FC<DocumentSettingsModalProps> = ({
                 type="text"
                 value={formData.adminRole}
                 onChange={(e) => setFormData({ ...formData, adminRole: e.target.value })}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 font-bold uppercase"
+                className="w-full min-h-[42px] px-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-hidden focus:border-[#0F2942] font-bold uppercase"
               />
             </div>
           </div>
@@ -117,7 +118,7 @@ export const DocumentSettingsModal: React.FC<DocumentSettingsModalProps> = ({
                 type="text"
                 value={formData.adminName}
                 onChange={(e) => setFormData({ ...formData, adminName: e.target.value })}
-                className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 focus:ring-2 focus:ring-blue-500 font-bold uppercase"
+                className="w-full min-h-[42px] pl-9 pr-3 py-2 text-sm rounded-lg border border-slate-300 focus:outline-hidden focus:border-[#0F2942] font-bold uppercase"
               />
             </div>
             <p className="text-[11px] text-slate-500 mt-1">
@@ -136,14 +137,14 @@ export const DocumentSettingsModal: React.FC<DocumentSettingsModalProps> = ({
                     setShowResetConfirm(false);
                     onClose();
                   }}
-                  className="cursor-pointer text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 px-2.5 py-1 rounded shadow-xs"
+                  className="cursor-pointer min-h-[36px] text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 px-3 py-1 rounded"
                 >
                   Yes, Reset
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowResetConfirm(false)}
-                  className="cursor-pointer text-xs text-slate-600 hover:text-slate-800 px-2 py-1"
+                  className="cursor-pointer min-h-[36px] text-xs text-slate-600 hover:text-slate-800 px-2 py-1"
                 >
                   Cancel
                 </button>
@@ -152,7 +153,7 @@ export const DocumentSettingsModal: React.FC<DocumentSettingsModalProps> = ({
               <button
                 type="button"
                 onClick={() => setShowResetConfirm(true)}
-                className="cursor-pointer text-xs font-semibold text-rose-600 hover:text-rose-800 flex items-center gap-1.5 px-3 py-1.5 rounded hover:bg-rose-50 transition-colors"
+                className="cursor-pointer min-h-[38px] text-xs font-semibold text-rose-700 hover:text-rose-800 flex items-center gap-1.5 px-3 py-1.5 rounded hover:bg-rose-50 transition-colors"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Reset Reference Data</span>
@@ -163,13 +164,13 @@ export const DocumentSettingsModal: React.FC<DocumentSettingsModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="cursor-pointer px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
+                className="cursor-pointer min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 rounded-lg transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="cursor-pointer px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors flex items-center gap-1.5"
+                className="cursor-pointer min-h-[40px] px-5 py-2 text-xs font-semibold text-white bg-[#0F2942] hover:bg-[#173A5C] rounded-lg transition-colors flex items-center gap-1.5"
               >
                 <Save className="w-3.5 h-3.5" />
                 <span>Save Changes</span>

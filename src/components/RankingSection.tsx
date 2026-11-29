@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Employee, SalarySheetMetadata, RankingFrameRatio } from '../types/salary';
 import { parseRawPortalData } from '../utils/rawParser';
 import {
@@ -8,6 +8,7 @@ import {
   Crown,
   Download,
   FileText,
+  FileSpreadsheet,
   Printer,
   Plus,
   Trash2,
@@ -24,7 +25,12 @@ import {
   Save,
   Check,
 } from 'lucide-react';
-import { downloadRankingPosterImage, downloadRankingPosterPDF } from '../utils/exportUtils';
+import {
+  downloadRankingPosterImage,
+  downloadRankingPosterPDF,
+  downloadRankingCSV,
+} from '../utils/exportUtils';
+import { AdminSignatureMark } from './AdminVerification';
 
 export interface RankingMemberItem {
   id: string;
@@ -42,6 +48,8 @@ interface RankingSectionProps {
   metadata: SalarySheetMetadata;
   currentDateTime: { date: string; time: string };
   onSyncWithSheet?: () => void;
+  rankingStyle?: 'official' | 'compact';
+  onRankingStyleChange?: (style: 'official' | 'compact') => void;
 }
 
 /**
@@ -89,6 +97,7 @@ const RankingCardPoster: React.FC<{
   frameClasses?: string;
   frameStyle?: React.CSSProperties;
   showRoleBadge?: boolean;
+  variant?: 'official' | 'compact';
 }> = ({
   id,
   items,
@@ -101,7 +110,9 @@ const RankingCardPoster: React.FC<{
   frameClasses = '',
   frameStyle = {},
   showRoleBadge = false,
+  variant = 'official',
 }) => {
+  const isCompactStyle = variant === 'compact';
   const totalConverts = useMemo(
     () => items.reduce((sum, item) => sum + (Number(item.convert) || 0), 0),
     [items]
@@ -262,74 +273,39 @@ const RankingCardPoster: React.FC<{
     return (
       <div
         key={`item-${item.id}-${rankNumber}`}
-        className={`grid grid-cols-12 items-center transition-colors px-2 ${rowPaddingY}`}
+        className={`grid grid-cols-12 items-center px-2 ${rowPaddingY}`}
         style={{
           flex: isSpacious ? '0 0 auto' : '1 1 0%',
           minHeight: isSpacious ? '36px' : 0,
-          backgroundColor: isTop1
-            ? '#fffdf0'
-            : isTop2
-            ? '#f8fafc'
-            : isTop3
-            ? '#fffaf5'
-            : rowBg,
-          borderBottom: isMicro ? '0.5px solid #f1f5f9' : '1px solid #f1f5f9',
-          borderLeft: isTop1
-            ? '3px solid #f59e0b'
-            : isTop2
-            ? '3px solid #94a3b8'
-            : isTop3
-            ? '3px solid #d97706'
-            : '3px solid transparent',
+          backgroundColor: isCompactStyle ? '#FFFFFF' : isTop1 ? '#F0F4F8' : rowBg,
+          borderBottom: isMicro ? '0.5px solid #E2E8F0' : isCompactStyle ? '1px solid #E2E8F0' : '1px solid #CBD5E1',
         }}
       >
-        {/* Rank Badge */}
-        <div className="col-span-2 flex items-center justify-center">
-          {isTop1 ? (
+        {/* Rank Cell (Excel-Grid Index) */}
+        <div
+          className="col-span-2 flex items-center justify-center h-full"
+          style={{ borderRight: '1px solid #E2E8F0' }}
+        >
+          {isCompactStyle ? (
             <span
-              className="inline-flex items-center justify-center font-black rounded-full shadow-2xs shrink-0"
-              style={{
-                backgroundColor: '#f59e0b',
-                color: '#ffffff',
-                fontSize: badgeFontSize,
-                width: badgeSize,
-                height: badgeSize,
-              }}
+              className="font-mono font-bold tabular-nums"
+              style={{ color: '#33475B', fontSize: badgeFontSize }}
             >
-              🥇1
-            </span>
-          ) : isTop2 ? (
-            <span
-              className="inline-flex items-center justify-center font-black rounded-full shadow-2xs shrink-0"
-              style={{
-                backgroundColor: '#94a3b8',
-                color: '#ffffff',
-                fontSize: badgeFontSize,
-                width: badgeSize,
-                height: badgeSize,
-              }}
-            >
-              🥈2
-            </span>
-          ) : isTop3 ? (
-            <span
-              className="inline-flex items-center justify-center font-black rounded-full shadow-2xs shrink-0"
-              style={{
-                backgroundColor: '#d97706',
-                color: '#ffffff',
-                fontSize: badgeFontSize,
-                width: badgeSize,
-                height: badgeSize,
-              }}
-            >
-              🥉3
+              {rankNumber}
             </span>
           ) : (
             <span
-              className="inline-flex items-center justify-center font-bold rounded-full bg-white shrink-0"
+              className="inline-flex items-center justify-center font-mono font-bold rounded shrink-0 tabular-nums"
               style={{
-                color: '#475569',
-                border: '1px solid #cbd5e1',
+                backgroundColor: isTop1
+                  ? '#0F2942'
+                  : isTop2
+                  ? '#334155'
+                  : isTop3
+                  ? '#14532D'
+                  : '#F1F5F9',
+                color: isTop1 || isTop2 || isTop3 ? '#FFFFFF' : '#475569',
+                border: isTop1 || isTop2 || isTop3 ? 'none' : '1px solid #CBD5E1',
                 fontSize: badgeFontSize,
                 width: badgeSize,
                 height: badgeSize,
@@ -341,15 +317,19 @@ const RankingCardPoster: React.FC<{
         </div>
 
         {/* Name & Role Designation */}
-        <div className="col-span-7 pr-1 truncate">
-          <div className="flex items-center gap-1 truncate">
+        <div
+          className="col-span-7 px-2 truncate h-full flex flex-col justify-center"
+          style={{ borderRight: '1px solid #E2E8F0' }}
+        >
+          <div className="flex items-center gap-1.5 truncate">
             <span
-              className={`font-bold uppercase truncate ${
-                isTop1 ? 'text-[#0f172a] font-black' : 'text-[#1e293b]'
+              className={`uppercase truncate ${
+                isTop1 && !isCompactStyle ? 'font-extrabold' : 'font-semibold'
               }`}
               style={{
+                color: '#111827',
                 fontSize: rowNameFontSize,
-                lineHeight: 1.1,
+                lineHeight: 1.15,
               }}
               title={item.name}
             >
@@ -357,11 +337,18 @@ const RankingCardPoster: React.FC<{
             </span>
             {showRoleBadge && (
               <span
-                className="px-1 py-0.2 rounded-xs font-black uppercase shrink-0"
+                className="px-1 py-0.2 rounded-xs font-bold uppercase shrink-0"
                 style={{
-                  backgroundColor: item.role === 'leader' ? '#dbeafe' : '#dcfce7',
-                  color: item.role === 'leader' ? '#1e40af' : '#166534',
-                  border: `0.5px solid ${item.role === 'leader' ? '#bfdbfe' : '#bbf7d0'}`,
+                  backgroundColor: isCompactStyle
+                    ? '#F1F5F9'
+                    : item.role === 'leader'
+                    ? '#E2E8F0'
+                    : '#DCFCE7',
+                  color: isCompactStyle
+                    ? '#33475B'
+                    : item.role === 'leader'
+                    ? '#0F2942'
+                    : '#14532D',
                   fontSize: isMicro ? '5.5px' : '6.5px',
                 }}
               >
@@ -370,40 +357,26 @@ const RankingCardPoster: React.FC<{
             )}
           </div>
           {isSpacious && item.emailOrPhone && (
-            <div className="text-[9px] text-[#64748b] truncate mt-0.5">
+            <div className="text-[9px] text-[#64748B] truncate mt-0.5">
               {item.emailOrPhone}
             </div>
           )}
         </div>
 
-        {/* Convert Count Badge (Exact lowercase 'conv' like screenshot) */}
-        <div className="col-span-3 text-right flex items-center justify-end">
+        {/* Convert Count Cell (Tabular Numerals) */}
+        <div className="col-span-3 pl-2 text-right flex items-center justify-end">
           <span
-            className="inline-flex items-center gap-0.5 rounded-full font-black shadow-2xs shrink-0"
+            className="inline-flex items-center gap-1 font-mono font-bold shrink-0 tabular-nums"
             style={{
-              backgroundColor: isTop1
-                ? '#fef3c7'
-                : isTop2
-                ? '#f1f5f9'
-                : isTop3
-                ? '#ffedd5'
-                : '#f8fafc',
-              color: isTop1
-                ? '#92400e'
-                : isTop2
-                ? '#1e293b'
-                : isTop3
-                ? '#9a3412'
-                : '#0f172a',
-              border: `1px solid ${
-                isTop1 ? '#fde68a' : isTop2 ? '#cbd5e1' : isTop3 ? '#fed7aa' : '#e2e8f0'
-              }`,
+              color: isCompactStyle ? '#111827' : isTop1 ? '#0F2942' : '#14532D',
               fontSize: convBadgeFontSize,
               padding: convBadgePadding,
             }}
           >
             <span>{formattedConvert}</span>
-            <span className="font-semibold lowercase" style={{ fontSize: '0.85em', opacity: 0.85 }}>conv</span>
+            <span className="font-semibold uppercase" style={{ fontSize: '0.78em', color: '#64748B' }}>
+              conv
+            </span>
           </span>
         </div>
       </div>
@@ -415,103 +388,123 @@ const RankingCardPoster: React.FC<{
       id={id}
       className={`${frameClasses} transition-all duration-300 relative flex flex-col justify-between overflow-hidden`}
       style={{
-        backgroundColor: '#ffffff',
-        border: '2px solid #e2e8f0',
+        backgroundColor: '#FFFFFF',
+        border: '1.5px solid #94A3B8',
         fontFamily:
-          'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+          'Arial, "Helvetica Neue", Helvetica, "Segoe UI", system-ui, -apple-system, sans-serif',
         aspectRatio: '9 / 16',
         boxSizing: 'border-box',
         ...frameStyle,
       }}
     >
-      {/* Top Accent Stripe */}
-      <div
-        className="h-1.5 sm:h-2 w-full shrink-0"
-        style={{
-          background: 'linear-gradient(90deg, #0f172a 0%, #1e3a8a 30%, #f59e0b 60%, #10b981 100%)',
-        }}
-      />
-
-      {/* Poster Header (100% English, Adaptive & Elegant) */}
-      <div
-        className={`${headerPadding} text-center relative shrink-0`}
-        style={{
-          backgroundColor: '#0f172a',
-          color: '#ffffff',
-          borderBottom: '2px solid #1e293b',
-        }}
-      >
-        {/* Golden Glow Corporate Badge */}
+      {/* Solid Oxford Navy Formal Top Rule (Official only) */}
+      {!isCompactStyle && (
         <div
-          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full ${isMicro || isUltra ? 'text-[8px] mb-0.5' : 'text-[9px] mb-1.5'} font-black uppercase tracking-widest shadow-xs`}
+          className="h-1.5 w-full shrink-0"
+          style={{ backgroundColor: '#0F2942' }}
+        />
+      )}
+
+      {/* Corporate Poster Header: Official Navy Banner vs Compact Minimal White */}
+      {isCompactStyle ? (
+        <div
+          className={`${headerPadding} text-center relative shrink-0`}
           style={{
-            backgroundColor: '#fffbeb',
-            color: '#b45309',
-            border: '1px solid #fde68a',
+            backgroundColor: '#FFFFFF',
+            color: '#1E293B',
+            borderBottom: '1px solid #E2E8F0',
           }}
         >
-          <Trophy className={`${isMicro || isUltra ? 'w-2.5 h-2.5' : 'w-3 h-3'} text-[#d97706] fill-current`} />
-          <span>OFFICIAL PERFORMANCE LEADERBOARD</span>
+          <h1
+            className={`${titleFontSize} tracking-wide uppercase leading-tight`}
+            style={{ color: '#1E293B' }}
+          >
+            UNITY EARNING E-LEARNING PLATFORM
+          </h1>
+          <div
+            className={`${isMicro || isUltra ? 'text-[8.5px] mt-0.5' : 'text-[10px] sm:text-[10.5px] mt-0.5'} font-semibold flex items-center justify-center gap-1.5 flex-wrap uppercase tracking-wider leading-tight`}
+            style={{ color: '#475569' }}
+          >
+            <span>{resolvedTitle}</span>
+            <span>·</span>
+            <span>{englishPeriod}</span>
+          </div>
         </div>
-
-        {/* Platform Name */}
-        <h1
-          className={`${titleFontSize} tracking-wider uppercase text-white leading-tight`}
-          style={{ color: '#ffffff', letterSpacing: '0.03em' }}
-        >
-          UNITY EARNING & LEARNING PLATFORM
-        </h1>
-
-        {/* Dynamic Ranking Title */}
-        <h2
-          className={`${rankTitleFontSize} mt-0.5 uppercase tracking-wide leading-tight`}
-          style={{ color: '#fbbf24' }}
-        >
-          {resolvedTitle}
-        </h2>
-
-        {/* Subtitle & Evaluation Period */}
+      ) : (
         <div
-          className={`${isMicro || isUltra ? 'text-[8px] mt-0.5' : 'text-[9.5px] sm:text-[10px] mt-1'} font-semibold flex items-center justify-center gap-1.5 flex-wrap uppercase tracking-wider leading-tight`}
-          style={{ color: '#94a3b8' }}
+          className={`${headerPadding} text-center relative shrink-0`}
+          style={{
+            backgroundColor: '#0F2942',
+            color: '#FFFFFF',
+            borderBottom: '1.5px solid #334155',
+          }}
         >
-          <span>{subTitle || 'Performance Evaluation'}</span>
-          <span>•</span>
-          <span>SESSION: {englishPeriod}</span>
+          <div
+            className={`${isMicro || isUltra ? 'text-[7.5px] mb-0.5' : 'text-[8.5px] mb-1'} font-bold uppercase tracking-[0.18em]`}
+            style={{ color: '#94A3B8' }}
+          >
+            OFFICIAL PERFORMANCE LEDGER
+          </div>
+
+          {/* Platform Name */}
+          <h1
+            className={`${titleFontSize} tracking-wide uppercase text-white leading-tight`}
+            style={{ color: '#FFFFFF' }}
+          >
+            UNITY EARNING &amp; LEARNING PLATFORM
+          </h1>
+
+          {/* Dynamic Ranking Title */}
+          <h2
+            className={`${rankTitleFontSize} mt-0.5 uppercase tracking-wider leading-tight`}
+            style={{ color: '#E2E8F0' }}
+          >
+            {resolvedTitle}
+          </h2>
+
+          {/* Subtitle & Evaluation Period */}
+          <div
+            className={`${isMicro || isUltra ? 'text-[8px] mt-0.5' : 'text-[9.5px] sm:text-[10px] mt-1'} font-semibold flex items-center justify-center gap-1.5 flex-wrap uppercase tracking-wider leading-tight`}
+            style={{ color: '#94a3b8' }}
+          >
+            <span>{subTitle || 'Performance Evaluation'}</span>
+            <span>•</span>
+            <span>SESSION: {englishPeriod}</span>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Metric Summary Ribbon (Shrink-0) */}
       <div
-        className={`${ribbonPadding} flex items-center justify-around text-center border-b shadow-2xs shrink-0`}
+        className={`${ribbonPadding} flex items-center justify-around text-center border-b shrink-0`}
         style={{
-          backgroundColor: '#f8fafc',
+          backgroundColor: isCompactStyle ? '#FFFFFF' : '#f8fafc',
           borderColor: '#e2e8f0',
         }}
       >
         <div className="flex flex-col items-center">
-          <span className={`${isMicro || isUltra ? 'text-[8px]' : 'text-[9px]'} font-extrabold uppercase tracking-wider`} style={{ color: '#64748b' }}>
+          <span className={`${isMicro || isUltra ? 'text-[8px]' : 'text-[9px]'} font-bold uppercase tracking-wider`} style={{ color: '#64748b' }}>
             PARTICIPANTS
           </span>
-          <span className={`${isMicro || isUltra ? 'text-xs' : 'text-xs sm:text-sm'} font-black`} style={{ color: '#0f172a' }}>
+          <span className={`${isMicro || isUltra ? 'text-xs' : 'text-xs sm:text-sm'} font-bold`} style={{ color: '#0f172a' }}>
             {items.length}
           </span>
         </div>
         <div className="h-4 sm:h-5 w-px" style={{ backgroundColor: '#cbd5e1' }} />
         <div className="flex flex-col items-center">
-          <span className={`${isMicro || isUltra ? 'text-[8px]' : 'text-[9px]'} font-extrabold uppercase tracking-wider`} style={{ color: '#64748b' }}>
+          <span className={`${isMicro || isUltra ? 'text-[8px]' : 'text-[9px]'} font-bold uppercase tracking-wider`} style={{ color: '#64748b' }}>
             TOTAL CONVERTS
           </span>
-          <span className={`${isMicro || isUltra ? 'text-xs' : 'text-xs sm:text-sm'} font-black`} style={{ color: '#2563eb' }}>
+          <span className={`${isMicro || isUltra ? 'text-xs' : 'text-xs sm:text-sm'} font-bold`} style={{ color: isCompactStyle ? '#1E293B' : '#2563eb' }}>
             {displayTotalConverts}
           </span>
         </div>
         <div className="h-4 sm:h-5 w-px" style={{ backgroundColor: '#cbd5e1' }} />
         <div className="flex flex-col items-center">
-          <span className={`${isMicro || isUltra ? 'text-[8px]' : 'text-[9px]'} font-extrabold uppercase tracking-wider`} style={{ color: '#64748b' }}>
+          <span className={`${isMicro || isUltra ? 'text-[8px]' : 'text-[9px]'} font-bold uppercase tracking-wider`} style={{ color: '#64748b' }}>
             TOP SCORE
           </span>
-          <span className={`${isMicro || isUltra ? 'text-xs' : 'text-xs sm:text-sm'} font-black`} style={{ color: '#d97706' }}>
+          <span className={`${isMicro || isUltra ? 'text-xs' : 'text-xs sm:text-sm'} font-bold`} style={{ color: isCompactStyle ? '#1E293B' : '#d97706' }}>
             {displayTopScore}
           </span>
         </div>
@@ -534,13 +527,13 @@ const RankingCardPoster: React.FC<{
           </div>
         ) : (
           /* Single Column Single-Layer Standard Layout */
-          <div className="rounded-xl overflow-hidden border border-[#cbd5e1] flex flex-col min-h-0 bg-white shadow-xs flex-1">
+          <div className={`${isCompactStyle ? 'rounded-md' : 'rounded-xl'} overflow-hidden border border-[#cbd5e1] flex flex-col min-h-0 bg-white flex-1`}>
             <div
-              className={`grid grid-cols-12 ${tableHeaderPadding} font-black tracking-wider uppercase items-center shrink-0`}
-              style={{ backgroundColor: '#0f172a', color: '#ffffff' }}
+              className={`grid grid-cols-12 ${tableHeaderPadding} font-bold tracking-wider uppercase items-center shrink-0`}
+              style={{ backgroundColor: isCompactStyle ? '#33475B' : '#0f172a', color: '#ffffff' }}
             >
               <div className="col-span-2 text-center">RANK</div>
-              <div className="col-span-7 text-left">NAME & DESIGNATION</div>
+              <div className="col-span-7 text-left">NAME &amp; DESIGNATION</div>
               <div className="col-span-3 text-right">CONVERT</div>
             </div>
             <div className="flex-1 min-h-0 overflow-hidden flex flex-col justify-start">
@@ -554,84 +547,66 @@ const RankingCardPoster: React.FC<{
       <div
         className={`${footerPadding} mt-auto shrink-0`}
         style={{
-          backgroundColor: '#f8fafc',
-          borderTop: '1px solid #e2e8f0',
+          backgroundColor: isCompactStyle ? '#FFFFFF' : '#F8FAFC',
+          borderTop: '1px solid #CBD5E1',
         }}
       >
         <div className="flex items-end justify-between gap-3">
-          {/* Left Side: Verification Badge & Date/Time */}
+          {/* Left Side: Verification Record & Date/Time */}
           <div className="space-y-0.5 text-left">
             <div
-              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full ${isMicro || isUltra ? 'text-[8.5px]' : 'text-[9.5px] sm:text-[10px]'} font-bold shadow-2xs`}
-              style={{
-                backgroundColor: '#ecfdf5',
-                color: '#065f46',
-                border: '1px solid #a7f3d0',
-              }}
+              className={`inline-flex items-center gap-1 ${isMicro || isUltra ? 'text-[8px]' : 'text-[9px] sm:text-[9.5px]'} font-bold`}
+              style={{ color: isCompactStyle ? '#33475B' : '#14532D' }}
             >
-              <CheckCircle2 className={`${isMicro || isUltra ? 'w-2.5 h-2.5' : 'w-3 h-3'} text-[#059669] shrink-0`} />
-              <span>Verified & Approved by Admin</span>
+              <CheckCircle2 className={`${isMicro || isUltra ? 'w-2.5 h-2.5' : 'w-3 h-3'} shrink-0`} style={{ color: isCompactStyle ? '#33475B' : '#166534' }} />
+              <span>Verified &amp; Approved by Admin</span>
             </div>
 
-            <div className={`${isMicro || isUltra ? 'text-[8.5px]' : 'text-[9.5px]'} font-medium`} style={{ color: '#64748b' }}>
+            <div className={`${isMicro || isUltra ? 'text-[8px]' : 'text-[9px]'} font-medium tabular-nums`} style={{ color: '#64748B' }}>
               <span>
-                DATE: <strong style={{ color: '#0f172a' }}>{englishDate}</strong>
+                DATE: <strong style={{ color: '#0F172A' }}>{englishDate}</strong>
               </span>
-              <span className="mx-1">•</span>
+              <span className="mx-1">·</span>
               <span>
-                TIME: <strong style={{ color: '#0f172a' }}>{englishTime}</strong>
+                TIME: <strong style={{ color: '#0F172A' }}>{englishTime}</strong>
               </span>
             </div>
 
             <div
-              className={`${isMicro || isUltra ? 'text-[7.5px]' : 'text-[8.5px]'} font-black uppercase tracking-wider`}
-              style={{ color: '#94a3b8' }}
+              className={`${isMicro || isUltra ? 'text-[7px]' : 'text-[8px]'} font-bold uppercase tracking-wider`}
+              style={{ color: '#64748B' }}
             >
-              UNITY EARNING & LEARNING PLATFORM
+              UNITY EARNING E-LEARNING PLATFORM
             </div>
           </div>
 
-          {/* Right Side: Admin Signature */}
-          <div className="flex flex-col items-center text-center min-w-[120px] sm:min-w-[140px]">
-            <div className={`${isMicro || isUltra ? 'h-5' : 'h-6 sm:h-7'} flex items-center justify-center select-none`}>
-              <svg
-                className={`${isMicro || isUltra ? 'w-24 h-4 sm:h-5' : 'w-32 sm:w-36 h-5 sm:h-6'}`}
-                viewBox="0 0 220 50"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-              >
-                <path
-                  d="M15 38C12 32 15 14 22 10C27 6 30 16 31 26C32 35 29 44 24 46C20 48 18 41 22 31C28 16 38 11 43 13C47 15 41 26 40 31C44 24 50 18 55 22C59 26 53 33 50 35C56 28 63 20 68 23C72 25 67 33 64 36C69 29 75 23 80 25C84 27 78 36 76 38C82 30 90 24 95 26C99 28 92 38 90 40C96 32 106 18 114 20C120 22 115 33 112 39C120 24 132 9 144 13C154 17 142 33 138 39C146 28 156 20 165 22C172 24 166 35 163 39C172 29 182 22 192 24C200 26 195 35 190 40"
-                  stroke="#1e293b"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d="M12 40C45 38 100 42 150 39C175 37 205 35 212 37"
-                  stroke="#2563eb"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                />
-              </svg>
+          {/* Right Side: Calligraphic Jihadul Islam Admin Signature */}
+          <div className="flex flex-col items-center text-center min-w-[155px] shrink-0">
+            <div className={`${isMicro || isUltra ? 'h-7' : 'h-8 sm:h-9'} flex items-center justify-center select-none -mb-0.5`}>
+              <AdminSignatureMark
+                width={isMicro || isUltra ? 115 : 148}
+                height={isMicro || isUltra ? 30 : 38}
+                inkColor={isCompactStyle ? '#1E293B' : '#0F2942'}
+                accentColor={isCompactStyle ? '#475569' : '#1E40AF'}
+              />
             </div>
 
             <div
-              className={`${isMicro || isUltra ? 'w-24 sm:w-28' : 'w-32 sm:w-36'} h-px mt-0.5 mb-0.5`}
-              style={{ backgroundColor: '#94a3b8' }}
+              className={`${isMicro || isUltra ? 'w-28' : 'w-36 sm:w-40'} h-px mb-1`}
+              style={{ backgroundColor: '#475569' }}
             />
 
             <div
-              className={`${isMicro || isUltra ? 'text-[9px]' : 'text-[10px] sm:text-[11px]'} font-black tracking-wider uppercase leading-none`}
-              style={{ color: '#0f172a' }}
+              className={`${isMicro || isUltra ? 'text-[8.5px]' : 'text-[9.5px] sm:text-[10.5px]'} font-bold uppercase whitespace-nowrap`}
+              style={{ color: '#0F172A', letterSpacing: '0.04em', lineHeight: 1.35 }}
             >
               {adminName || 'JIHADUL ISLAM'}
             </div>
             <div
-              className={`${isMicro || isUltra ? 'text-[7px]' : 'text-[8px] sm:text-[8.5px]'} font-semibold mt-0.5 leading-none`}
-              style={{ color: '#475569' }}
+              className={`${isMicro || isUltra ? 'text-[7px]' : 'text-[8px]'} font-semibold mt-0.5 whitespace-nowrap`}
+              style={{ color: '#475569', lineHeight: 1.35 }}
             >
-              {adminRole || 'Executive Admin & Managing Director'}
+              {adminRole || 'Admin'}
             </div>
           </div>
         </div>
@@ -653,6 +628,7 @@ const PremiumCombinedPoster: React.FC<{
   metadata: SalarySheetMetadata;
   currentDateTime: { date: string; time: string };
   frameStyle?: React.CSSProperties;
+  variant?: 'official' | 'compact';
 }> = ({
   id,
   seniorLeaders,
@@ -662,7 +638,242 @@ const PremiumCombinedPoster: React.FC<{
   metadata,
   currentDateTime,
   frameStyle = {},
+  variant = 'official',
 }) => {
+  const isCompactStyle = variant === 'compact';
+
+  if (isCompactStyle) {
+    return (
+      <div
+        id={id}
+        className="bg-white relative flex flex-col overflow-hidden"
+        style={{
+          width: '800px',
+          minHeight: '960px',
+          fontFamily: 'Arial, "Helvetica Neue", Helvetica, "Segoe UI", system-ui, -apple-system, sans-serif',
+          border: '1px solid #CBD5E1',
+          ...frameStyle,
+        }}
+      >
+        {/* Minimal Centered Header (Screenshot Style) */}
+        <div className="px-7 py-4 text-center" style={{ borderBottom: '1px solid #E2E8F0' }}>
+          <h1 className="text-[16px] font-bold uppercase tracking-wide whitespace-nowrap" style={{ color: '#1E293B', lineHeight: 1.35 }}>
+            {metadata.companyName || 'UNITY EARNING E-LEARNING PLATFORM'}
+          </h1>
+          <div className="text-[11.5px] font-semibold uppercase mt-0.5 whitespace-nowrap" style={{ color: '#475569', lineHeight: 1.35 }}>
+            TEAM LEADER &amp; TEAM TRAINER RANKING · {metadata.periodMonth || 'OCTOBER 2026'}
+          </div>
+        </div>
+
+        {/* Main Content Area */}
+        <div className="flex-1 px-6 py-4 flex flex-col gap-4 bg-white">
+          {/* STL Section (Compact Monochrome) */}
+          {showSeniorLeaders && (
+            <div className="flex flex-col">
+              <div className="text-[11px] font-bold uppercase tracking-wider mb-1.5" style={{ color: '#33475B' }}>
+                Senior Team Leaders
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                {seniorLeaders.length === 0 ? (
+                  <div
+                    className="col-span-3 py-3 text-center text-xs"
+                    style={{ color: '#64748B', border: '1px dashed #CBD5E1' }}
+                  >
+                    No Senior Team Leaders added yet.
+                  </div>
+                ) : (
+                  seniorLeaders.slice(0, 3).map((stl, idx) => (
+                    <div
+                      key={stl.id}
+                      className="p-2.5 text-center"
+                      style={{ backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}
+                    >
+                      <div className="text-[10px] font-mono font-bold uppercase" style={{ color: '#64748B' }}>
+                        Rank #{idx + 1}
+                      </div>
+                      <p className="text-xs font-bold uppercase truncate mt-0.5" style={{ color: '#111827' }}>
+                        {stl.name}
+                      </p>
+                      <div className="mt-0.5 text-[11px] font-mono font-semibold tabular-nums" style={{ color: '#33475B' }}>
+                        {stl.convert} Convert
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Dual Clean Data Tables */}
+          <div className="flex gap-4 items-start">
+            {/* Left Column: Team Leader */}
+            <div className="w-[38%] flex flex-col overflow-hidden" style={{ border: '1px solid #CBD5E1' }}>
+              <div
+                className="px-3 py-1.5 flex items-center justify-between"
+                style={{ backgroundColor: '#33475B', color: '#FFFFFF' }}
+              >
+                <span className="text-[11px] font-bold uppercase tracking-wider">TEAM LEADER</span>
+                <span className="text-[10px] font-mono" style={{ color: '#E2E8F0' }}>
+                  {leaders.length} Staff
+                </span>
+              </div>
+
+              <table className="w-full border-collapse bg-white">
+                <thead>
+                  <tr className="text-[9.5px] font-bold uppercase" style={{ backgroundColor: '#F8FAFC', color: '#33475B' }}>
+                    <th className="py-1.5 w-9 text-center" style={{ border: '1px solid #E2E8F0', borderTop: 'none', borderLeft: 'none' }}>SL</th>
+                    <th className="py-1.5 px-2.5 text-left" style={{ border: '1px solid #E2E8F0', borderTop: 'none' }}>Name</th>
+                    <th className="py-1.5 text-center w-18" style={{ border: '1px solid #E2E8F0', borderTop: 'none', borderRight: 'none' }}>Convert</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {leaders.slice(0, 16).map((l, idx) => (
+                    <tr key={l.id} className="text-[11px] font-semibold" style={{ backgroundColor: '#FFFFFF', color: '#111827' }}>
+                      <td className="py-1 text-center font-mono tabular-nums" style={{ border: '1px solid #E2E8F0', borderLeft: 'none', color: '#64748B' }}>
+                        {idx + 1}
+                      </td>
+                      <td className="py-1 px-2.5 uppercase truncate" style={{ border: '1px solid #E2E8F0' }}>
+                        {l.name}
+                      </td>
+                      <td className="py-1 text-center font-mono font-bold tabular-nums" style={{ border: '1px solid #E2E8F0', borderRight: 'none', color: '#1E293B' }}>
+                        {l.convert}
+                      </td>
+                    </tr>
+                  ))}
+                  {Array.from({ length: Math.max(0, 16 - leaders.length) }).map((_, i) => (
+                    <tr key={`empty-ctl-${i}`} className="h-[24px]" style={{ backgroundColor: '#FFFFFF' }}>
+                      <td style={{ border: '1px solid #F1F5F9', borderLeft: 'none' }}></td>
+                      <td style={{ border: '1px solid #F1F5F9' }}></td>
+                      <td style={{ border: '1px solid #F1F5F9', borderRight: 'none' }}></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Right Column: Team Trainer (Split) */}
+            <div className="flex-1 flex flex-col overflow-hidden" style={{ border: '1px solid #CBD5E1' }}>
+              <div
+                className="px-3 py-1.5 flex items-center justify-between"
+                style={{ backgroundColor: '#33475B', color: '#FFFFFF' }}
+              >
+                <span className="text-[11px] font-bold uppercase tracking-wider">TEAM TRAINER</span>
+                <span className="text-[10px] font-mono" style={{ color: '#E2E8F0' }}>
+                  {trainers.length} Staff
+                </span>
+              </div>
+
+              <div className="flex bg-white">
+                {/* TT Sub Column 1 */}
+                <div className="flex-1" style={{ borderRight: '1px solid #CBD5E1' }}>
+                  <table className="w-full border-collapse">
+                    <thead>
+                      <tr className="text-[9.5px] font-bold uppercase" style={{ backgroundColor: '#F8FAFC', color: '#33475B' }}>
+                        <th className="py-1.5 w-8 text-center" style={{ border: '1px solid #E2E8F0', borderTop: 'none', borderLeft: 'none' }}>SL</th>
+                        <th className="py-1.5 px-2 text-left" style={{ border: '1px solid #E2E8F0', borderTop: 'none' }}>Name</th>
+                        <th className="py-1.5 text-center w-16" style={{ border: '1px solid #E2E8F0', borderTop: 'none', borderRight: 'none' }}>Convert</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {trainers.slice(0, 14).map((t, idx) => (
+                        <tr key={t.id} className="text-[11px] font-semibold" style={{ backgroundColor: '#FFFFFF', color: '#111827' }}>
+                          <td className="py-1 text-center font-mono tabular-nums" style={{ border: '1px solid #E2E8F0', borderLeft: 'none', color: '#64748B' }}>
+                            {idx + 1}
+                          </td>
+                          <td className="py-1 px-2 uppercase truncate" style={{ border: '1px solid #E2E8F0' }}>
+                            {t.name}
+                          </td>
+                          <td className="py-1 text-center font-mono font-bold tabular-nums" style={{ border: '1px solid #E2E8F0', borderRight: 'none', color: '#1E293B' }}>
+                            {t.convert}
+                          </td>
+                        </tr>
+                      ))}
+                      {Array.from({ length: Math.max(0, 14 - trainers.length) }).map((_, i) => (
+                        <tr key={`empty-ctt1-${i}`} className="h-[24px]" style={{ backgroundColor: '#FFFFFF' }}>
+                          <td style={{ border: '1px solid #F1F5F9', borderLeft: 'none' }}></td>
+                          <td style={{ border: '1px solid #F1F5F9' }}></td>
+                          <td style={{ border: '1px solid #F1F5F9', borderRight: 'none' }}></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* TT Sub Column 2 */}
+                <div className="flex-1">
+                  <table className="w-full border-collapse">
+                    <thead>
+                      <tr className="text-[9.5px] font-bold uppercase" style={{ backgroundColor: '#F8FAFC', color: '#33475B' }}>
+                        <th className="py-1.5 w-8 text-center" style={{ border: '1px solid #E2E8F0', borderTop: 'none', borderLeft: 'none' }}>SL</th>
+                        <th className="py-1.5 px-2 text-left" style={{ border: '1px solid #E2E8F0', borderTop: 'none' }}>Name</th>
+                        <th className="py-1.5 text-center w-16" style={{ border: '1px solid #E2E8F0', borderTop: 'none', borderRight: 'none' }}>Convert</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {trainers.slice(14, 28).map((t, idx) => (
+                        <tr key={t.id} className="text-[11px] font-semibold" style={{ backgroundColor: '#FFFFFF', color: '#111827' }}>
+                          <td className="py-1 text-center font-mono tabular-nums" style={{ border: '1px solid #E2E8F0', borderLeft: 'none', color: '#64748B' }}>
+                            {idx + 15}
+                          </td>
+                          <td className="py-1 px-2 uppercase truncate" style={{ border: '1px solid #E2E8F0' }}>
+                            {t.name}
+                          </td>
+                          <td className="py-1 text-center font-mono font-bold tabular-nums" style={{ border: '1px solid #E2E8F0', borderRight: 'none', color: '#1E293B' }}>
+                            {t.convert}
+                          </td>
+                        </tr>
+                      ))}
+                      {Array.from({ length: Math.max(0, 14 - (trainers.length > 14 ? trainers.length - 14 : 0)) }).map((_, i) => (
+                        <tr key={`empty-ctt2-${i}`} className="h-[24px]" style={{ backgroundColor: '#FFFFFF' }}>
+                          <td style={{ border: '1px solid #F1F5F9', borderLeft: 'none' }}></td>
+                          <td style={{ border: '1px solid #F1F5F9' }}></td>
+                          <td style={{ border: '1px solid #F1F5F9', borderRight: 'none' }}></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Compact Monochrome Footer */}
+        <div className="px-7 py-4 flex items-end justify-between gap-6" style={{ backgroundColor: '#FFFFFF', borderTop: '1px solid #CBD5E1' }}>
+          <div className="text-left space-y-1">
+            <p className="text-[11px] font-bold uppercase tracking-wider whitespace-nowrap" style={{ color: '#33475B' }}>
+              Verified &amp; Approved by Authorized Administrator
+            </p>
+            <p className="text-[10.5px] font-medium tabular-nums whitespace-nowrap" style={{ color: '#475569' }}>
+              Date: <strong style={{ color: '#0F172A' }}>{currentDateTime.date}</strong> · Time:{' '}
+              <strong style={{ color: '#0F172A' }}>{currentDateTime.time}</strong>
+            </p>
+          </div>
+
+          <div className="flex flex-col items-center text-center min-w-[230px] shrink-0">
+            <div className="h-11 flex items-center justify-center select-none -mb-0.5">
+              <AdminSignatureMark width={176} height={44} inkColor="#1E293B" accentColor="#475569" />
+            </div>
+
+            <div className="w-56 h-[1.5px] mb-1" style={{ backgroundColor: '#334155' }} />
+            <p
+              className="text-xs font-bold uppercase whitespace-nowrap"
+              style={{ color: '#0F172A', letterSpacing: '0.04em', lineHeight: 1.4 }}
+            >
+              {metadata.adminName || 'JIHADUL ISLAM'}
+            </p>
+            <p
+              className="text-[9.5px] font-semibold uppercase mt-0.5 whitespace-nowrap"
+              style={{ color: '#475569', letterSpacing: '0.02em', lineHeight: 1.4 }}
+            >
+              {metadata.adminRole || 'Admin'} · Unity Earning E-Learning Platform
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       id={id}
@@ -670,83 +881,107 @@ const PremiumCombinedPoster: React.FC<{
       style={{
         width: '800px',
         minHeight: '1140px',
-        fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        fontFamily: 'Arial, "Helvetica Neue", Helvetica, "Segoe UI", system-ui, -apple-system, sans-serif',
         ...frameStyle,
       }}
     >
-      {/* 1. Header Area */}
-      <div className="px-10 py-6 flex items-center justify-between">
-        <div className="flex items-center gap-5">
-          {/* Platform Logo Box */}
-          <div className="w-20 h-20 bg-[#004b8d] rounded-2xl flex items-center justify-center p-2 shadow-lg">
-            <div className="w-full h-full bg-white rounded-xl flex items-center justify-center">
-               <Trophy className="w-10 h-10 text-[#004b8d] fill-current" />
-            </div>
+      {/* 1. Formal Executive Header Area */}
+      <div className="px-10 py-6 flex items-center justify-between" style={{ borderBottom: '1.5px solid #CBD5E1' }}>
+        <div className="flex items-center gap-4">
+          {/* Monogram Box */}
+          <div
+            className="w-16 h-16 rounded-lg flex items-center justify-center font-extrabold text-xl tracking-tight shrink-0"
+            style={{ backgroundColor: '#0F2942', color: '#FFFFFF' }}
+          >
+            UE
           </div>
           <div className="flex flex-col">
-            <h1 className="text-[34px] font-black tracking-tight text-[#004b8d] leading-none mb-1">
+            <h1 className="text-[28px] font-extrabold tracking-tight leading-none mb-1" style={{ color: '#0F2942' }}>
               UNITY EARNING
             </h1>
-            <p className="text-[20px] font-black text-emerald-600 tracking-wider leading-none">
+            <p className="text-[15px] font-bold tracking-wider uppercase leading-none" style={{ color: '#14532D' }}>
               E-LEARNING PLATFORM
             </p>
-            <div className="flex items-center gap-3 mt-3">
-               <span className="text-[11px] font-black uppercase text-slate-500 tracking-[0.4em]">LEARN</span>
-               <span className="text-[#004b8d] font-bold text-xs">|</span>
-               <span className="text-[11px] font-black uppercase text-slate-500 tracking-[0.4em]">GROW</span>
-               <span className="text-[#004b8d] font-bold text-xs">|</span>
-               <span className="text-[11px] font-black uppercase text-slate-500 tracking-[0.4em]">EARN</span>
+            <div className="flex items-center gap-2.5 mt-2 text-[10px] font-bold uppercase tracking-[0.28em]" style={{ color: '#64748B' }}>
+              <span>LEARN</span>
+              <span>·</span>
+              <span>GROW</span>
+              <span>·</span>
+              <span>EARN</span>
             </div>
           </div>
         </div>
-        {/* Dynamic Abstract Design Stripes */}
-        <div className="flex flex-col items-end gap-1.5 opacity-80 transform translate-x-4">
-           <div className="w-48 h-3 bg-[#004b8d] rounded-l-full" />
-           <div className="w-36 h-2.5 bg-emerald-500 rounded-l-full" />
-           <div className="w-24 h-2 bg-emerald-600 rounded-l-full" />
+
+        {/* Clean Metadata Box */}
+        <div
+          className="px-4 py-2.5 rounded-md text-right"
+          style={{ backgroundColor: '#F8FAFC', border: '1px solid #CBD5E1' }}
+        >
+          <div className="text-[10px] font-bold uppercase tracking-wider" style={{ color: '#64748B' }}>
+            Evaluation Period
+          </div>
+          <div className="text-sm font-extrabold uppercase mt-0.5" style={{ color: '#0F172A' }}>
+            {metadata.periodMonth || 'OCTOBER 2026'}
+          </div>
         </div>
       </div>
 
       {/* 2. Main Title Banner */}
-      <div className="bg-[#004b8d] py-4 text-center shadow-md relative z-10">
-        <h2 className="text-2xl font-black text-white tracking-[0.1em] uppercase">
-          TEAM LEADER & TEAM TRAINER RANKING
+      <div className="py-3.5 text-center relative z-10" style={{ backgroundColor: '#0F2942', color: '#FFFFFF' }}>
+        <h2 className="text-xl font-extrabold tracking-[0.12em] uppercase">
+          TEAM LEADER &amp; TEAM TRAINER RANKING
         </h2>
       </div>
 
       {/* 3. Main Content Area */}
-      <div className="flex-1 px-8 py-8 flex flex-col gap-8 bg-[#fdfdfd]">
-        
+      <div className="flex-1 px-8 py-7 flex flex-col gap-7 bg-white">
         {/* STL Section */}
         {showSeniorLeaders && (
-          <div className="flex flex-col animate-in fade-in duration-500">
-            <div className="flex items-center gap-4 mb-6">
-              <div className="flex-1 h-0.5 bg-emerald-600/30" />
-              <div className="bg-emerald-700 px-10 py-1.5 rounded-lg shadow-sm border border-emerald-600">
-                <h3 className="text-lg font-black text-white uppercase tracking-[0.15em]">
-                  SENIOR TEAM LEADER
+          <div className="flex flex-col">
+            <div className="flex items-center gap-4 mb-4">
+              <div className="flex-1 h-px" style={{ backgroundColor: '#CBD5E1' }} />
+              <div
+                className="px-6 py-1.5 rounded"
+                style={{ backgroundColor: '#14532D', color: '#FFFFFF' }}
+              >
+                <h3 className="text-sm font-extrabold uppercase tracking-[0.14em]">
+                  SENIOR TEAM LEADERS
                 </h3>
               </div>
-              <div className="flex-1 h-0.5 bg-emerald-600/30" />
+              <div className="flex-1 h-px" style={{ backgroundColor: '#CBD5E1' }} />
             </div>
 
-            <div className="grid grid-cols-3 gap-4 px-4">
+            <div className="grid grid-cols-3 gap-4">
               {seniorLeaders.length === 0 ? (
-                <div className="col-span-3 py-6 text-center text-slate-400 font-bold italic text-sm bg-slate-50 rounded-xl border-2 border-dashed border-slate-200">
+                <div
+                  className="col-span-3 py-5 text-center text-xs font-semibold"
+                  style={{ color: '#64748B', backgroundColor: '#F8FAFC', border: '1px dashed #CBD5E1' }}
+                >
                   No Senior Team Leaders added yet.
                 </div>
               ) : (
                 seniorLeaders.slice(0, 3).map((stl, idx) => (
-                  <div key={stl.id} className="flex flex-col items-center text-center">
-                    <div className="relative mb-3">
-                       <div className="w-16 h-16 rounded-full border-[5px] border-emerald-600 flex items-center justify-center bg-white shadow-lg ring-4 ring-emerald-50">
-                          <span className="text-2xl font-black text-emerald-800">{idx + 1}</span>
-                       </div>
+                  <div
+                    key={stl.id}
+                    className="p-3.5 text-center rounded-md"
+                    style={{ backgroundColor: '#F8FAFC', border: '1px solid #CBD5E1' }}
+                  >
+                    <div
+                      className="text-[10px] font-mono font-bold uppercase tracking-wider mb-1"
+                      style={{ color: '#64748B' }}
+                    >
+                      Rank #{idx + 1}
                     </div>
-                    <p className="text-base font-black text-[#004b8d] uppercase leading-tight max-w-[200px] truncate">
+                    <p
+                      className="text-sm font-extrabold uppercase truncate"
+                      style={{ color: '#0F2942' }}
+                    >
                       {stl.name}
                     </p>
-                    <div className="mt-2 bg-emerald-700 text-white px-5 py-1.5 rounded-full text-xs font-black shadow-md border border-emerald-500 ring-2 ring-emerald-50">
+                    <div
+                      className="mt-1.5 text-xs font-mono font-bold tabular-nums"
+                      style={{ color: '#14532D' }}
+                    >
                       {stl.convert} Convert
                     </div>
                   </div>
@@ -756,43 +991,51 @@ const PremiumCombinedPoster: React.FC<{
           </div>
         )}
 
-        {/* TL & TT Dual Tables */}
-        <div className="flex gap-6 items-start">
-          
+        {/* TL & TT Dual Excel-Grid Tables */}
+        <div className="flex gap-5 items-start">
           {/* Left Column: Team Leader */}
-          <div className="w-[38%] flex flex-col shadow-sm rounded-lg overflow-hidden border border-slate-200">
-            <div className="bg-[#004b8d] px-4 py-2.5 flex items-center justify-between border-b border-[#003a6e]">
-              <div className="flex items-center gap-2 text-white">
-                <div className="w-6 h-6 bg-white/20 rounded-full flex items-center justify-center">
-                  <Users className="w-3.5 h-3.5 fill-current" />
-                </div>
-                <span className="text-base font-black uppercase tracking-tight">TEAM LEADER</span>
-              </div>
-              <span className="text-[9px] font-black text-blue-100 uppercase opacity-80">Total Convert</span>
+          <div className="w-[38%] flex flex-col overflow-hidden" style={{ border: '1.5px solid #334155' }}>
+            <div
+              className="px-3.5 py-2.5 flex items-center justify-between"
+              style={{ backgroundColor: '#0F2942', color: '#FFFFFF' }}
+            >
+              <span className="text-xs font-extrabold uppercase tracking-wider">TEAM LEADER</span>
+              <span className="text-[10px] font-mono font-semibold" style={{ color: '#CBD5E1' }}>
+                {leaders.length} Staff
+              </span>
             </div>
-            
+
             <table className="w-full border-collapse bg-white">
               <thead>
-                <tr className="bg-blue-50 text-[9px] font-black uppercase text-[#004b8d] border-b border-slate-200">
-                  <th className="py-2 border-r border-slate-200 w-8 text-center">SL</th>
-                  <th className="py-2 border-r border-slate-200 px-3 text-left">Name</th>
-                  <th className="py-2 text-center w-20">Total Convert</th>
+                <tr className="text-[9.5px] font-extrabold uppercase" style={{ backgroundColor: '#F1F5F9', color: '#0F2942' }}>
+                  <th className="py-2 w-9 text-center" style={{ border: '1px solid #CBD5E1', borderTop: 'none', borderLeft: 'none' }}>SL</th>
+                  <th className="py-2 px-3 text-left" style={{ border: '1px solid #CBD5E1', borderTop: 'none' }}>Name</th>
+                  <th className="py-2 text-center w-20" style={{ border: '1px solid #CBD5E1', borderTop: 'none', borderRight: 'none' }}>Convert</th>
                 </tr>
               </thead>
               <tbody>
                 {leaders.slice(0, 16).map((l, idx) => (
-                  <tr key={l.id} className="text-[11px] font-bold text-slate-800 border-b border-slate-100 hover:bg-blue-50/30">
-                    <td className="py-1.5 border-r border-slate-100 text-center font-black text-slate-400">{idx + 1}</td>
-                    <td className="py-1.5 border-r border-slate-100 px-3 truncate">{l.name}</td>
-                    <td className="py-1.5 text-center font-black text-[#004b8d]">{l.convert}</td>
+                  <tr
+                    key={l.id}
+                    className="text-[11px] font-bold"
+                    style={{ backgroundColor: idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC', color: '#0F172A' }}
+                  >
+                    <td className="py-1.5 text-center font-mono font-bold tabular-nums" style={{ border: '1px solid #E2E8F0', borderLeft: 'none', color: '#64748B' }}>
+                      {idx + 1}
+                    </td>
+                    <td className="py-1.5 px-3 uppercase truncate" style={{ border: '1px solid #E2E8F0' }}>
+                      {l.name}
+                    </td>
+                    <td className="py-1.5 text-center font-mono font-extrabold tabular-nums" style={{ border: '1px solid #E2E8F0', borderRight: 'none', color: '#0F2942' }}>
+                      {l.convert}
+                    </td>
                   </tr>
                 ))}
-                {/* Empty rows filler */}
                 {Array.from({ length: Math.max(0, 16 - leaders.length) }).map((_, i) => (
-                  <tr key={`empty-tl-${i}`} className="border-b border-slate-50 h-[30px]">
-                    <td className="border-r border-slate-50"></td>
-                    <td className="border-r border-slate-50"></td>
-                    <td></td>
+                  <tr key={`empty-tl-${i}`} className="h-[29px]" style={{ backgroundColor: '#FFFFFF' }}>
+                    <td style={{ border: '1px solid #F1F5F9', borderLeft: 'none' }}></td>
+                    <td style={{ border: '1px solid #F1F5F9' }}></td>
+                    <td style={{ border: '1px solid #F1F5F9', borderRight: 'none' }}></td>
                   </tr>
                 ))}
               </tbody>
@@ -800,112 +1043,141 @@ const PremiumCombinedPoster: React.FC<{
           </div>
 
           {/* Right Column: Team Trainer (Split) */}
-          <div className="flex-1 flex flex-col shadow-sm rounded-lg overflow-hidden border border-slate-200">
-             <div className="bg-emerald-700 px-4 py-2.5 flex items-center justify-between border-b border-emerald-800">
-                <div className="flex items-center gap-2 text-white">
-                  <div className="w-6 h-6 bg-white/20 rounded-full flex items-center justify-center">
-                    <Users className="w-3.5 h-3.5 fill-current" />
-                  </div>
-                  <span className="text-base font-black uppercase tracking-tight">TEAM TRAINER</span>
-                </div>
-                <span className="text-[9px] font-black text-emerald-100 uppercase opacity-80">Total Convert</span>
-             </div>
+          <div className="flex-1 flex flex-col overflow-hidden" style={{ border: '1.5px solid #334155' }}>
+            <div
+              className="px-3.5 py-2.5 flex items-center justify-between"
+              style={{ backgroundColor: '#14532D', color: '#FFFFFF' }}
+            >
+              <span className="text-xs font-extrabold uppercase tracking-wider">TEAM TRAINER</span>
+              <span className="text-[10px] font-mono font-semibold" style={{ color: '#DCFCE7' }}>
+                {trainers.length} Staff
+              </span>
+            </div>
 
-             <div className="flex bg-white">
-                {/* TT Sub Column 1 (1-14) */}
-                <div className="flex-1 border-r border-slate-200">
-                   <table className="w-full border-collapse">
-                      <thead>
-                        <tr className="bg-emerald-50 text-[9px] font-black uppercase text-emerald-900 border-b border-slate-200">
-                          <th className="py-2 border-r border-slate-200 w-8 text-center">SL</th>
-                          <th className="py-2 border-r border-slate-200 px-3 text-left">Name</th>
-                          <th className="py-2 text-center w-16">Total Convert</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {trainers.slice(0, 14).map((t, idx) => (
-                          <tr key={t.id} className="text-[11px] font-bold text-slate-800 border-b border-slate-100 hover:bg-emerald-50/30">
-                            <td className="py-1.5 border-r border-slate-100 text-center font-black text-slate-400">{idx + 1}</td>
-                            <td className="py-1.5 border-r border-slate-100 px-3 truncate">{t.name}</td>
-                            <td className="py-1.5 text-center font-black text-emerald-700">{t.convert}</td>
-                          </tr>
-                        ))}
-                        {Array.from({ length: Math.max(0, 14 - trainers.length) }).map((_, i) => (
-                          <tr key={`empty-tt1-${i}`} className="border-b border-slate-50 h-[30px]">
-                            <td className="border-r border-slate-50"></td>
-                            <td className="border-r border-slate-50"></td>
-                            <td></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                   </table>
-                </div>
-                {/* TT Sub Column 2 (15-28) */}
-                <div className="flex-1">
-                   <table className="w-full border-collapse">
-                      <thead>
-                        <tr className="bg-emerald-50 text-[9px] font-black uppercase text-emerald-900 border-b border-slate-200">
-                          <th className="py-2 border-r border-slate-200 w-8 text-center">SL</th>
-                          <th className="py-2 border-r border-slate-200 px-3 text-left">Name</th>
-                          <th className="py-2 text-center w-16">Total Convert</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {trainers.slice(14, 28).map((t, idx) => (
-                          <tr key={t.id} className="text-[11px] font-bold text-slate-800 border-b border-slate-100 hover:bg-emerald-50/30">
-                            <td className="py-1.5 border-r border-slate-100 text-center font-black text-slate-400">{idx + 15}</td>
-                            <td className="py-1.5 border-r border-slate-100 px-3 truncate">{t.name}</td>
-                            <td className="py-1.5 text-center font-black text-emerald-700">{t.convert}</td>
-                          </tr>
-                        ))}
-                        {Array.from({ length: Math.max(0, 14 - (trainers.length > 14 ? trainers.length - 14 : 0)) }).map((_, i) => (
-                          <tr key={`empty-tt2-${i}`} className="border-b border-slate-50 h-[30px]">
-                            <td className="border-r border-slate-50"></td>
-                            <td className="border-r border-slate-50"></td>
-                            <td></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                   </table>
-                </div>
-             </div>
+            <div className="flex bg-white">
+              {/* TT Sub Column 1 (1-14) */}
+              <div className="flex-1" style={{ borderRight: '1.5px solid #94A3B8' }}>
+                <table className="w-full border-collapse">
+                  <thead>
+                    <tr className="text-[9.5px] font-extrabold uppercase" style={{ backgroundColor: '#F1F5F9', color: '#14532D' }}>
+                      <th className="py-2 w-8 text-center" style={{ border: '1px solid #CBD5E1', borderTop: 'none', borderLeft: 'none' }}>SL</th>
+                      <th className="py-2 px-2.5 text-left" style={{ border: '1px solid #CBD5E1', borderTop: 'none' }}>Name</th>
+                      <th className="py-2 text-center w-16" style={{ border: '1px solid #CBD5E1', borderTop: 'none', borderRight: 'none' }}>Convert</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {trainers.slice(0, 14).map((t, idx) => (
+                      <tr
+                        key={t.id}
+                        className="text-[11px] font-bold"
+                        style={{ backgroundColor: idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC', color: '#0F172A' }}
+                      >
+                        <td className="py-1.5 text-center font-mono font-bold tabular-nums" style={{ border: '1px solid #E2E8F0', borderLeft: 'none', color: '#64748B' }}>
+                          {idx + 1}
+                        </td>
+                        <td className="py-1.5 px-2.5 uppercase truncate" style={{ border: '1px solid #E2E8F0' }}>
+                          {t.name}
+                        </td>
+                        <td className="py-1.5 text-center font-mono font-extrabold tabular-nums" style={{ border: '1px solid #E2E8F0', borderRight: 'none', color: '#14532D' }}>
+                          {t.convert}
+                        </td>
+                      </tr>
+                    ))}
+                    {Array.from({ length: Math.max(0, 14 - trainers.length) }).map((_, i) => (
+                      <tr key={`empty-tt1-${i}`} className="h-[29px]" style={{ backgroundColor: '#FFFFFF' }}>
+                        <td style={{ border: '1px solid #F1F5F9', borderLeft: 'none' }}></td>
+                        <td style={{ border: '1px solid #F1F5F9' }}></td>
+                        <td style={{ border: '1px solid #F1F5F9', borderRight: 'none' }}></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* TT Sub Column 2 (15-28) */}
+              <div className="flex-1">
+                <table className="w-full border-collapse">
+                  <thead>
+                    <tr className="text-[9.5px] font-extrabold uppercase" style={{ backgroundColor: '#F1F5F9', color: '#14532D' }}>
+                      <th className="py-2 w-8 text-center" style={{ border: '1px solid #CBD5E1', borderTop: 'none', borderLeft: 'none' }}>SL</th>
+                      <th className="py-2 px-2.5 text-left" style={{ border: '1px solid #CBD5E1', borderTop: 'none' }}>Name</th>
+                      <th className="py-2 text-center w-16" style={{ border: '1px solid #CBD5E1', borderTop: 'none', borderRight: 'none' }}>Convert</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {trainers.slice(14, 28).map((t, idx) => (
+                      <tr
+                        key={t.id}
+                        className="text-[11px] font-bold"
+                        style={{ backgroundColor: idx % 2 === 0 ? '#FFFFFF' : '#F8FAFC', color: '#0F172A' }}
+                      >
+                        <td className="py-1.5 text-center font-mono font-bold tabular-nums" style={{ border: '1px solid #E2E8F0', borderLeft: 'none', color: '#64748B' }}>
+                          {idx + 15}
+                        </td>
+                        <td className="py-1.5 px-2.5 uppercase truncate" style={{ border: '1px solid #E2E8F0' }}>
+                          {t.name}
+                        </td>
+                        <td className="py-1.5 text-center font-mono font-extrabold tabular-nums" style={{ border: '1px solid #E2E8F0', borderRight: 'none', color: '#14532D' }}>
+                          {t.convert}
+                        </td>
+                      </tr>
+                    ))}
+                    {Array.from({ length: Math.max(0, 14 - (trainers.length > 14 ? trainers.length - 14 : 0)) }).map((_, i) => (
+                      <tr key={`empty-tt2-${i}`} className="h-[29px]" style={{ backgroundColor: '#FFFFFF' }}>
+                        <td style={{ border: '1px solid #F1F5F9', borderLeft: 'none' }}></td>
+                        <td style={{ border: '1px solid #F1F5F9' }}></td>
+                        <td style={{ border: '1px solid #F1F5F9', borderRight: 'none' }}></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* 4. Footer Area */}
-      <div className="px-12 py-10 flex flex-col items-center bg-[#fdfdfd]">
-         <div className="w-full h-px bg-slate-200 mb-8" />
-         
-         <div className="w-full flex items-end justify-between mb-8">
-            <div className="flex flex-col items-center mx-auto">
-               <p className="text-sm font-bold text-slate-600 mb-6 italic">Prepared & Verified by Admin</p>
-               
-               {/* Professional Signature SVG */}
-               <div className="h-12 flex items-center justify-center select-none opacity-90">
-                 <svg className="w-48 h-12" viewBox="0 0 220 50" fill="none">
-                    <path d="M15 38C12 32 15 14 22 10C27 6 30 16 31 26C32 35 29 44 24 46C20 48 18 41 22 31C28 16 38 11 43 13C47 15 41 26 40 31C44 24 50 18 55 22" stroke="#1e293b" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-                    <path d="M12 40C45 38 100 42 150 39C175 37 205 35 212 37" stroke="#2563eb" strokeWidth="2" strokeLinecap="round" />
-                 </svg>
-               </div>
-               
-               <div className="w-56 h-[1.5px] bg-[#004b8d]/40 mt-1 mb-1.5" />
-               <p className="text-lg font-black text-[#004b8d] uppercase tracking-wider leading-none">
-                 {metadata.adminName || 'Jihadul Islam'}
-               </p>
-               <p className="text-[10px] font-black text-slate-500 uppercase mt-1">
-                 Admin, Unity Earning E-Learning Platform
-               </p>
-            </div>
-         </div>
-
-         <div className="flex items-center gap-5 w-full opacity-60">
-            <div className="flex-1 h-[0.5px] bg-slate-400" />
-            <p className="text-[9px] font-black text-blue-900 tracking-[0.5em] uppercase whitespace-nowrap">
-              TOGETHER WE BUILD A BETTER TOMORROW
+      {/* 4. Formal Verification Footer Area */}
+      <div className="px-10 py-8 flex flex-col items-center" style={{ backgroundColor: '#F8FAFC', borderTop: '1px solid #CBD5E1' }}>
+        <div className="w-full flex items-end justify-between gap-6 mb-6">
+          <div className="text-left space-y-1">
+            <p className="text-xs font-bold uppercase tracking-wider" style={{ color: '#14532D' }}>
+              Verified &amp; Approved by Authorized Administrator
             </p>
-            <div className="flex-1 h-[0.5px] bg-slate-400" />
-         </div>
+            <p className="text-[11px] font-medium tabular-nums" style={{ color: '#475569' }}>
+              Date: <strong style={{ color: '#0F172A' }}>{currentDateTime.date}</strong> · Time:{' '}
+              <strong style={{ color: '#0F172A' }}>{currentDateTime.time}</strong>
+            </p>
+          </div>
+
+          <div className="flex flex-col items-center text-center min-w-[260px] shrink-0">
+            <div className="h-14 flex items-center justify-center select-none -mb-1">
+              <AdminSignatureMark width={210} height={54} />
+            </div>
+
+            <div className="w-60 h-[1.5px] mb-1.5" style={{ backgroundColor: '#334155' }} />
+            <p
+              className="text-sm font-bold uppercase whitespace-nowrap"
+              style={{ color: '#0F2942', letterSpacing: '0.04em', lineHeight: 1.4 }}
+            >
+              {metadata.adminName || 'JIHADUL ISLAM'}
+            </p>
+            <p
+              className="text-[10px] font-semibold uppercase mt-0.5 whitespace-nowrap"
+              style={{ color: '#475569', letterSpacing: '0.02em', lineHeight: 1.4 }}
+            >
+              {metadata.adminRole || 'Admin'} · Unity Earning E-Learning Platform
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-4 w-full">
+          <div className="flex-1 h-px" style={{ backgroundColor: '#CBD5E1' }} />
+          <p className="text-[9px] font-bold tracking-[0.35em] uppercase whitespace-nowrap" style={{ color: '#64748B' }}>
+            TOGETHER WE BUILD A BETTER TOMORROW
+          </p>
+          <div className="flex-1 h-px" style={{ backgroundColor: '#CBD5E1' }} />
+        </div>
       </div>
     </div>
   );
@@ -916,9 +1188,19 @@ export const RankingSection: React.FC<RankingSectionProps> = ({
   teamTrainers,
   metadata,
   currentDateTime,
+  rankingStyle: externalRankingStyle,
+  onRankingStyleChange,
 }) => {
   // 1. Sub-tab: 'leader' | 'trainer' | 'both'
   const [activeTab, setActiveTab] = useState<'leader' | 'trainer' | 'both'>('leader');
+
+  // 1b. Design Variant: 'official' | 'compact' (synced with App/Navbar if provided)
+  const [internalRankingStyle, setInternalRankingStyle] = useState<'official' | 'compact'>('official');
+  const activeStyle = externalRankingStyle ?? internalRankingStyle;
+  const setActiveStyle = (style: 'official' | 'compact') => {
+    setInternalRankingStyle(style);
+    onRankingStyleChange?.(style);
+  };
 
   // 2. Aspect Ratio: '9:16' (TikTok/Story) | '4:5' (Social Post) | 'a4' (Standard)
   const [frameRatio, setFrameRatio] = useState<RankingFrameRatio>('9:16');
@@ -942,6 +1224,40 @@ export const RankingSection: React.FC<RankingSectionProps> = ({
   const [isDownloadingPDF, setIsDownloadingPDF] = useState(false);
   const [isDownloadMenuOpen, setIsDownloadMenuOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // 6. Responsive Scaling for Combined 800px Poster Preview
+  const combinedPreviewContainerRef = useRef<HTMLDivElement>(null);
+  const combinedPosterMeasureRef = useRef<HTMLDivElement>(null);
+  const [combinedScale, setCombinedScale] = useState(0.75);
+  const [combinedPosterHeight, setCombinedPosterHeight] = useState(1140);
+
+  useEffect(() => {
+    const updateCombinedFit = () => {
+      const container = combinedPreviewContainerRef.current;
+      const poster = combinedPosterMeasureRef.current;
+      if (!container) return;
+      const available = Math.max(280, container.clientWidth);
+      const nextScale = Math.min(0.88, available / 800);
+      setCombinedScale(nextScale);
+      if (poster) {
+        setCombinedPosterHeight(poster.offsetHeight || 1140);
+      }
+    };
+
+    updateCombinedFit();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateCombinedFit) : null;
+    if (ro && combinedPreviewContainerRef.current) {
+      ro.observe(combinedPreviewContainerRef.current);
+    }
+    if (ro && combinedPosterMeasureRef.current) {
+      ro.observe(combinedPosterMeasureRef.current);
+    }
+    window.addEventListener('resize', updateCombinedFit);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', updateCombinedFit);
+    };
+  }, [activeTab, seniorLeaders.length, showSeniorLeaders, teamLeaders.length, teamTrainers.length]);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -1244,18 +1560,24 @@ export const RankingSection: React.FC<RankingSectionProps> = ({
    */
   const handleExportRanking = async (
     targetRole: 'leader' | 'trainer' | 'both',
-    format: 'pdf' | 'image'
+    format: 'pdf' | 'image',
+    styleVariant: 'official' | 'compact' = activeStyle
   ) => {
     try {
       if (format === 'pdf') setIsDownloadingPDF(true);
       else setIsDownloadingImage(true);
 
+      const prefix =
+        styleVariant === 'compact'
+          ? 'ranking-poster-export-compact'
+          : 'ranking-poster-export';
+
       const elementId =
         targetRole === 'leader'
-          ? 'ranking-poster-export-leader'
+          ? `${prefix}-leader`
           : targetRole === 'trainer'
-          ? 'ranking-poster-export-trainer'
-          : 'ranking-poster-export-both';
+          ? `${prefix}-trainer`
+          : `${prefix}-both`;
 
       const label =
         targetRole === 'leader'
@@ -1264,9 +1586,11 @@ export const RankingSection: React.FC<RankingSectionProps> = ({
           ? 'টিম ট্রেইনার'
           : 'উভয় একসাথে (কম্বাইন্ড)';
 
-      showToast(`${label} র‍্যাঙ্কিং ${format === 'pdf' ? 'PDF' : 'ইমেজ'} তৈরি হচ্ছে...`);
+      const styleLabel = styleVariant === 'compact' ? 'Compact ' : '';
+      showToast(`${label} ${styleLabel}র‍্যাঙ্কিং ${format === 'pdf' ? 'PDF' : 'ইমেজ'} তৈরি হচ্ছে...`);
       const dateStr = new Date().toISOString().slice(0, 10);
-      const filename = `UEP_Ranking_${targetRole.toUpperCase()}_${dateStr}`;
+      const styleSuffix = styleVariant === 'compact' ? '_COMPACT' : '';
+      const filename = `UEP_Ranking_${targetRole.toUpperCase()}${styleSuffix}_${dateStr}`;
 
       if (format === 'pdf') {
         await downloadRankingPosterPDF(elementId, `${filename}.pdf`);
@@ -1282,6 +1606,31 @@ export const RankingSection: React.FC<RankingSectionProps> = ({
     } finally {
       setIsDownloadingPDF(false);
       setIsDownloadingImage(false);
+    }
+  };
+
+  const handleExportRankingCSV = (targetRole: 'leader' | 'trainer' | 'both') => {
+    try {
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const filename = `UEP_Ranking_${targetRole.toUpperCase()}_${dateStr}.csv`;
+      downloadRankingCSV(
+        effectiveLeaders,
+        effectiveTrainers,
+        targetRole,
+        metadata.periodMonth,
+        filename
+      );
+      const label =
+        targetRole === 'leader'
+          ? 'টিম লিডার'
+          : targetRole === 'trainer'
+          ? 'টিম ট্রেইনার'
+          : 'উভয় একসাথে';
+      showToast(`${label} র‍্যাঙ্কিং CSV ফরম্যাটে ডাউনলোড হয়েছে!`);
+      setIsDownloadMenuOpen(false);
+    } catch (err) {
+      console.error(err);
+      showToast('CSV ডাউনলোডে সমস্যা হয়েছে।');
     }
   };
 
@@ -1332,329 +1681,381 @@ export const RankingSection: React.FC<RankingSectionProps> = ({
   });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 z-50 bg-emerald-600 text-white px-5 py-3 rounded-xl shadow-xl flex items-center gap-2.5 font-bold text-sm animate-bounce no-print">
-          <CheckCircle2 className="w-5 h-5 text-emerald-200" />
+        <div className="fixed bottom-20 md:bottom-5 right-4 z-50 bg-[#0F2942] text-white px-4 py-2.5 rounded-lg shadow-lg border border-slate-700 flex items-center gap-2 text-xs font-semibold no-print">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toastMessage}</span>
         </div>
       )}
 
       {/* Control Bar & Navigation Tabs (No-Print) */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-xl text-white no-print">
-        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
-          {/* Section Heading & Mode Switcher */}
-          <div className="space-y-1">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-500 to-yellow-300 text-slate-950 flex items-center justify-center font-black shadow-md shadow-amber-500/20">
-                <Trophy className="w-5 h-5 text-slate-950 fill-current" />
-              </div>
-              <div>
-                <h2 className="text-base sm:text-lg font-black tracking-wide text-white flex items-center gap-2">
-                  <span>ইউনিটি আর্নিং লার্নিং প্ল্যাটফর্ম</span>
-                  <span className="text-amber-400 font-extrabold text-xs uppercase px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/30">
-                    র‍্যাঙ্কিং বোর্ড
-                  </span>
-                </h2>
-                <p className="text-xs text-slate-400 font-medium">
-                  শুধুমাত্র কনভার্ট প্রদর্শিত (ব্যালেন্স গোপন) • টিম লিডার ÷৬০, টিম ট্রেইনার ÷৫০ • জিরো ফিল্টার্ড
-                </p>
-              </div>
+      <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 text-slate-900 no-print space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          {/* Section Heading */}
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-lg bg-[#0F2942] text-white flex items-center justify-center shrink-0">
+              <Trophy className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-base sm:text-lg font-bold tracking-tight text-slate-950">
+                Performance Ranking Board
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                শুধুমাত্র কনভার্ট প্রদর্শিত (ব্যালেন্স গোপন) • টিম লিডার ÷৬০, টিম ট্রেইনার ÷৫০ • জিরো ফিল্টার্ড
+              </p>
             </div>
           </div>
 
           {/* Role Sub-tabs: Leader vs Trainer vs Both */}
-          <div className="flex flex-wrap items-center bg-slate-800/90 p-1 rounded-xl border border-slate-700/80 gap-1 text-xs font-bold">
+          <div className="grid grid-cols-3 sm:inline-flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200 gap-1 text-xs font-semibold w-full lg:w-auto">
             <button
+              type="button"
               onClick={() => setActiveTab('leader')}
-              className={`cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition-all ${
+              className={`cursor-pointer min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md transition-colors whitespace-nowrap ${
                 activeTab === 'leader'
-                  ? 'bg-blue-600 text-white shadow-md'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-[#0F2942] text-white'
+                  : 'text-slate-600 hover:text-slate-950'
               }`}
             >
-              <Crown className="w-4 h-4 text-amber-300" />
-              <span>টিম লিডার র‍্যাঙ্কিং</span>
-              <span className="ml-1 text-[10px] px-1.5 py-0.2 rounded-full bg-blue-900/60 text-blue-200">
-                {effectiveLeaders.length}
-              </span>
+              <Crown className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">লিডার ({effectiveLeaders.length})</span>
             </button>
 
             <button
+              type="button"
               onClick={() => setActiveTab('trainer')}
-              className={`cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition-all ${
+              className={`cursor-pointer min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md transition-colors whitespace-nowrap ${
                 activeTab === 'trainer'
-                  ? 'bg-emerald-600 text-white shadow-md'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-[#14532D] text-white'
+                  : 'text-slate-600 hover:text-slate-950'
               }`}
             >
-              <Award className="w-4 h-4 text-emerald-200" />
-              <span>টিম ট্রেইনার র‍্যাঙ্কিং</span>
-              <span className="ml-1 text-[10px] px-1.5 py-0.2 rounded-full bg-emerald-900/60 text-emerald-200">
-                {effectiveTrainers.length}
-              </span>
+              <Award className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">ট্রেইনার ({effectiveTrainers.length})</span>
             </button>
 
             <button
+              type="button"
               onClick={() => setActiveTab('both')}
-              className={`cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg transition-all ${
+              className={`cursor-pointer min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md transition-colors whitespace-nowrap ${
                 activeTab === 'both'
-                  ? 'bg-purple-600 text-white shadow-md'
-                  : 'text-slate-400 hover:text-slate-200'
+                  ? 'bg-[#0F2942] text-white'
+                  : 'text-slate-600 hover:text-slate-950'
               }`}
             >
-              <Users className="w-4 h-4 text-purple-200" />
-              <span>উভয় একসাথে (কম্বাইন্ড)</span>
-              <span className="ml-1 text-[10px] px-1.5 py-0.2 rounded-full bg-purple-900/60 text-purple-200">
-                {effectiveLeaders.length + effectiveTrainers.length}
-              </span>
-            </button>
-          </div>
-
-          {/* Senior Team Leader Management UI */}
-          <div className="flex flex-col lg:flex-row items-start lg:items-center bg-slate-800/50 p-2 rounded-xl border border-slate-700/50 gap-3">
-             <div className="flex items-center gap-2">
-                <Crown className="w-4 h-4 text-emerald-400" />
-                <span className="text-xs font-bold text-slate-200">সিনিয়র টিম লিডার:</span>
-                <button
-                  onClick={() => setShowSeniorLeaders(!showSeniorLeaders)}
-                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-2 ${showSeniorLeaders ? 'bg-emerald-600' : 'bg-slate-700'}`}
-                >
-                  <span className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${showSeniorLeaders ? 'translate-x-4' : 'translate-x-0'}`} />
-                </button>
-             </div>
-
-             {showSeniorLeaders && (
-                <div className="flex items-center gap-2">
-                   <div className="flex -space-x-2">
-                      {seniorLeaders.map((stl, i) => (
-                        <div key={stl.id} className="w-8 h-8 rounded-full bg-emerald-700 border-2 border-slate-900 flex items-center justify-center text-[10px] font-black text-white relative group cursor-default" title={stl.name}>
-                           {i + 1}
-                           <button 
-                             onClick={() => handleDeleteItem(stl.id, 'senior', stl.name)}
-                             className="absolute -top-1 -right-1 bg-rose-600 text-white rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity z-10"
-                           >
-                             <X className="w-2.5 h-2.5" />
-                           </button>
-                        </div>
-                      ))}
-                      {seniorLeaders.length < 3 && (
-                        <button
-                          onClick={() => {
-                            setEditingItem(null);
-                            setIsAddModalOpen(true);
-                          }}
-                          className="w-8 h-8 rounded-full bg-slate-700 border-2 border-slate-900 border-dashed flex items-center justify-center text-slate-400 hover:text-white hover:bg-emerald-600 transition-colors"
-                          title="Add Senior Team Leader"
-                        >
-                          <Plus className="w-4 h-4" />
-                        </button>
-                      )}
-                   </div>
-                   <span className="text-[10px] font-bold text-emerald-400">
-                     ({seniorLeaders.length}/৩ জন)
-                   </span>
-                </div>
-             )}
-          </div>
-
-          {/* Action buttons: Add Member, Paste Raw Data, Sync */}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => setIsAddModalOpen(true)}
-              className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors"
-              title="Add person directly to ranking"
-            >
-              <Plus className="w-4 h-4 text-amber-400" />
-              <span>+ সদস্য যুক্ত করুন</span>
-            </button>
-
-            <button
-              onClick={() => setIsRawPasteOpen(!isRawPasteOpen)}
-              className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-indigo-950/60 hover:bg-indigo-900/80 text-indigo-200 border border-indigo-700/60 transition-colors"
-              title="Paste raw portal table data directly to rank"
-            >
-              <ClipboardPaste className="w-4 h-4 text-indigo-400" />
-              <span>র ডাটা পেস্ট বক্স</span>
-            </button>
-
-            <button
-              onClick={handleResetToSheet}
-              className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-              title="Sync from current salary sheet rows"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span>শিট থেকে সিঙ্ক</span>
+              <Users className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">উভয় ({effectiveLeaders.length + effectiveTrainers.length})</span>
             </button>
           </div>
         </div>
 
-        {/* Frame Format Selector & Export Row */}
-        <div className="mt-4 pt-3.5 border-t border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-          {/* Ratio indicator: Strictly 9:16 locked for TikTok & Facebook Story */}
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-slate-400 font-bold flex items-center gap-1">
-              <Sliders className="w-3.5 h-3.5 text-amber-400" />
-              <span>র‍্যাঙ্কিং ফ্রেম:</span>
-            </span>
+        {/* Action Bar: Senior Leaders, Quick Tools, Export */}
+        <div className="pt-3.5 border-t border-slate-200 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          {/* Left Group: Senior Leaders + Quick Actions */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Senior Team Leader Switch */}
+            <div className="inline-flex items-center gap-2.5 px-3 min-h-[40px] rounded-lg bg-[#F8FAFC] border border-slate-200">
+              <span className="text-xs font-semibold text-slate-700">সিনিয়র লিডার:</span>
+              <button
+                type="button"
+                onClick={() => setShowSeniorLeaders(!showSeniorLeaders)}
+                aria-label="Toggle Senior Team Leaders"
+                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+                  showSeniorLeaders ? 'bg-[#14532D]' : 'bg-slate-300'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${
+                    showSeniorLeaders ? 'translate-x-4' : 'translate-x-0'
+                  }`}
+                />
+              </button>
 
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-bold">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>📱 ৯:১৬ মোবাইল রেশিও (টিকটক ও ফেসবুক স্টোরি সাইজে ফিক্সড লকড)</span>
+              {showSeniorLeaders && (
+                <div className="flex items-center gap-1.5 pl-1 border-l border-slate-200">
+                  {seniorLeaders.map((stl, i) => (
+                    <span
+                      key={stl.id}
+                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-[#14532D]"
+                      title={stl.name}
+                    >
+                      <span>#{i + 1}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteItem(stl.id, 'senior', stl.name)}
+                        className="cursor-pointer text-rose-600 hover:text-rose-800"
+                        aria-label={`Remove ${stl.name}`}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                  {seniorLeaders.length < 3 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingItem(null);
+                        setIsAddModalOpen(true);
+                      }}
+                      className="cursor-pointer w-6 h-6 rounded border border-dashed border-slate-400 flex items-center justify-center text-slate-600 hover:text-[#0F2942] hover:border-[#0F2942]"
+                      title="Add Senior Team Leader"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
+
+            <button
+              type="button"
+              onClick={() => setIsAddModalOpen(true)}
+              className="cursor-pointer inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-lg text-xs font-semibold bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 transition-colors whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5 text-[#0F2942]" />
+              <span>সদস্য যুক্ত করুন</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsRawPasteOpen(!isRawPasteOpen)}
+              className={`cursor-pointer inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
+                isRawPasteOpen
+                  ? 'bg-[#0F2942] text-white border-[#0F2942]'
+                  : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-300'
+              }`}
+            >
+              <ClipboardPaste className="w-3.5 h-3.5" />
+              <span>র ডাটা পেস্ট</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleResetToSheet}
+              className="cursor-pointer inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-lg text-xs font-medium text-slate-600 hover:text-slate-950 hover:bg-slate-100 border border-transparent hover:border-slate-200 transition-colors whitespace-nowrap"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>শিট সিঙ্ক</span>
+            </button>
           </div>
 
-          {/* Download Buttons with Separate & Combined Options */}
-          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end relative">
-            {/* Quick Active Tab PDF */}
+          {/* Right Group: Format Switcher + Formal Download Controls */}
+          <div className="flex flex-wrap items-center gap-2 relative">
+            {/* Design Style Toggle: Official vs Compact */}
+            <div className="inline-flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setActiveStyle('official')}
+                className={`cursor-pointer px-2.5 min-h-[34px] rounded-md transition-colors whitespace-nowrap ${
+                  activeStyle === 'official'
+                    ? 'bg-[#0F2942] text-white'
+                    : 'text-slate-600 hover:text-slate-950'
+                }`}
+              >
+                Official
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveStyle('compact')}
+                className={`cursor-pointer px-2.5 min-h-[34px] rounded-md transition-colors whitespace-nowrap ${
+                  activeStyle === 'compact'
+                    ? 'bg-[#33475B] text-white'
+                    : 'text-slate-600 hover:text-slate-950'
+                }`}
+              >
+                Compact
+              </button>
+            </div>
+
             <button
-              onClick={() => handleExportRanking(activeTab, 'pdf')}
+              type="button"
+              onClick={() => handleExportRanking(activeTab, 'pdf', activeStyle)}
               disabled={isDownloadingPDF}
-              className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold uppercase bg-rose-600 hover:bg-rose-500 active:bg-rose-700 text-white transition-all shadow-md hover:shadow-rose-600/30 disabled:opacity-60"
-              title="Download currently active ranking tab as PDF"
+              className="cursor-pointer flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[40px] rounded-lg text-xs font-semibold bg-[#0F2942] hover:bg-[#173A5C] text-white transition-colors disabled:opacity-60 whitespace-nowrap"
             >
-              <FileText className="w-3.5 h-3.5 text-rose-200" />
+              <FileText className="w-3.5 h-3.5" />
               <span>
                 {isDownloadingPDF
-                  ? 'পিডিএফ হচ্ছে...'
-                  : `ডাউনলোড PDF (${
-                      activeTab === 'leader'
-                        ? 'টিম লিডার'
-                        : activeTab === 'trainer'
-                        ? 'টিম ট্রেইনার'
-                        : 'উভয়'
-                    })`}
+                  ? 'তৈরি হচ্ছে...'
+                  : `PDF (${activeTab === 'leader' ? 'লিডার' : activeTab === 'trainer' ? 'ট্রেইনার' : 'উভয়'})`}
               </span>
             </button>
 
-            {/* Quick Active Tab PNG Image */}
             <button
-              onClick={() => handleExportRanking(activeTab, 'image')}
+              type="button"
+              onClick={() => handleExportRanking(activeTab, 'image', activeStyle)}
               disabled={isDownloadingImage}
-              className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold uppercase bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white transition-all shadow-md hover:shadow-emerald-600/30 disabled:opacity-60"
-              title="Download currently active ranking tab as PNG image"
+              className="cursor-pointer flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[40px] rounded-lg text-xs font-semibold bg-[#14532D] hover:bg-[#166534] text-white transition-colors disabled:opacity-60 whitespace-nowrap"
             >
-              <Download className="w-3.5 h-3.5 text-emerald-200" />
+              <Download className="w-3.5 h-3.5" />
               <span>
                 {isDownloadingImage
-                  ? 'ইমেজ হচ্ছে...'
-                  : `ডাউনলোড ইমেজ (${
-                      activeTab === 'leader'
-                        ? 'টিম লিডার'
-                        : activeTab === 'trainer'
-                        ? 'টিম ট্রেইনার'
-                        : 'উভয়'
-                    })`}
+                  ? 'তৈরি হচ্ছে...'
+                  : `ইমেজ (${activeTab === 'leader' ? 'লিডার' : activeTab === 'trainer' ? 'ট্রেইনার' : 'উভয়'})`}
               </span>
             </button>
 
-            {/* Comprehensive Separate & Combined Download Menu */}
+            <button
+              type="button"
+              onClick={() => handleExportRankingCSV(activeTab)}
+              className="cursor-pointer inline-flex items-center justify-center gap-1 px-2.5 min-h-[40px] rounded-lg text-xs font-semibold bg-white hover:bg-slate-50 text-[#33475B] border border-slate-300 transition-colors whitespace-nowrap"
+              title="Download Ranking CSV"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>CSV</span>
+            </button>
+
             <div className="relative">
               <button
+                type="button"
                 onClick={() => setIsDownloadMenuOpen(!isDownloadMenuOpen)}
-                className="cursor-pointer inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-extrabold bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 transition-all shadow-md shadow-amber-500/20"
-                title="Download Team Leader only, Team Trainer only, or Both Together"
+                className="cursor-pointer inline-flex items-center gap-1 px-3 min-h-[40px] rounded-lg text-xs font-semibold bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 transition-colors whitespace-nowrap"
               >
-                <span>ডাউনলোড মেনু</span>
+                <span>সব অপশন</span>
                 <ChevronDown className="w-3.5 h-3.5" />
               </button>
 
-              {/* Dropdown Menu */}
               {isDownloadMenuOpen && (
-                <div className="absolute right-0 top-full mt-2 w-72 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl p-3 z-50 text-white space-y-2.5 animate-in fade-in zoom-in-95 duration-150">
-                  <div className="flex items-center justify-between pb-2 border-b border-slate-800 text-xs font-bold text-amber-400">
-                    <span className="flex items-center gap-1.5">
-                      <Download className="w-3.5 h-3.5" />
-                      <span>র‍্যাঙ্কিং ডাউনলোড অপশনসমূহ</span>
-                    </span>
+                <div className="absolute right-0 top-full mt-2 w-[min(330px,calc(100vw-2rem))] bg-white border border-slate-200 rounded-xl shadow-lg p-3 z-50 text-slate-900 space-y-2.5">
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-100 text-xs font-bold text-slate-900">
+                    <span>র‍্যাঙ্কিং ডাউনলোড অপশন</span>
                     <button
+                      type="button"
                       onClick={() => setIsDownloadMenuOpen(false)}
-                      className="text-slate-400 hover:text-white"
+                      className="cursor-pointer p-1 text-slate-400 hover:text-slate-700"
                     >
-                      <X className="w-3.5 h-3.5" />
+                      <X className="w-4 h-4" />
                     </button>
                   </div>
 
-                  {/* 1. Leader Only */}
-                  <div className="bg-slate-800/80 p-2 rounded-lg border border-slate-700/60">
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xs font-bold text-blue-300 flex items-center gap-1">
-                        <Crown className="w-3.5 h-3.5 text-amber-300" />
-                        <span>👑 শুধু টিম লিডার</span>
-                      </span>
-                      <span className="text-[10px] text-slate-400">({effectiveLeaders.length} জন)</span>
+                  {/* Format Switcher inside Popover */}
+                  <div>
+                    <div className="text-[11px] font-semibold text-slate-600 mb-1">
+                      Ranking Format (ডিজাইন ফরম্যাট)
                     </div>
-                    <div className="grid grid-cols-2 gap-1.5">
+                    <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100 border border-slate-200">
                       <button
-                        onClick={() => handleExportRanking('leader', 'pdf')}
-                        className="cursor-pointer px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded text-[11px] font-bold text-center flex items-center justify-center gap-1"
+                        type="button"
+                        onClick={() => setActiveStyle('official')}
+                        className={`cursor-pointer py-1.5 px-2 rounded-md text-[11px] font-semibold transition-colors ${
+                          activeStyle === 'official'
+                            ? 'bg-[#0F2942] text-white'
+                            : 'text-slate-600 hover:text-slate-950'
+                        }`}
                       >
-                        <FileText className="w-3 h-3" />
-                        <span>PDF</span>
+                        Official Style
                       </button>
                       <button
-                        onClick={() => handleExportRanking('leader', 'image')}
-                        className="cursor-pointer px-2 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-[11px] font-bold text-center flex items-center justify-center gap-1"
+                        type="button"
+                        onClick={() => setActiveStyle('compact')}
+                        className={`cursor-pointer py-1.5 px-2 rounded-md text-[11px] font-semibold transition-colors ${
+                          activeStyle === 'compact'
+                            ? 'bg-[#33475B] text-white'
+                            : 'text-slate-600 hover:text-slate-950'
+                        }`}
                       >
-                        <Download className="w-3 h-3" />
-                        <span>ইমেজ (PNG)</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* 2. Trainer Only */}
-                  <div className="bg-slate-800/80 p-2 rounded-lg border border-slate-700/60">
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xs font-bold text-emerald-300 flex items-center gap-1">
-                        <Award className="w-3.5 h-3.5 text-emerald-300" />
-                        <span>⚡ শুধু টিম ট্রেইনার</span>
-                      </span>
-                      <span className="text-[10px] text-slate-400">({effectiveTrainers.length} জন)</span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        onClick={() => handleExportRanking('trainer', 'pdf')}
-                        className="cursor-pointer px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded text-[11px] font-bold text-center flex items-center justify-center gap-1"
-                      >
-                        <FileText className="w-3 h-3" />
-                        <span>PDF</span>
-                      </button>
-                      <button
-                        onClick={() => handleExportRanking('trainer', 'image')}
-                        className="cursor-pointer px-2 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-[11px] font-bold text-center flex items-center justify-center gap-1"
-                      >
-                        <Download className="w-3 h-3" />
-                        <span>ইমেজ (PNG)</span>
+                        Compact (সাদা-স্লেট)
                       </button>
                     </div>
                   </div>
 
-                  {/* 3. Both Together Combined */}
-                  <div className="bg-slate-800/80 p-2 rounded-lg border border-purple-500/50">
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xs font-bold text-purple-300 flex items-center gap-1">
-                        <Users className="w-3.5 h-3.5 text-purple-300" />
-                        <span>🌟 উভয় একসাথে (কম্বাইন্ড)</span>
-                      </span>
-                      <span className="text-[10px] text-purple-300">
-                        ({effectiveLeaders.length + effectiveTrainers.length} জন)
+                  {/* Combined */}
+                  <div className="bg-[#F8FAFC] p-2.5 rounded-lg border border-slate-200">
+                    <div className="flex items-center justify-between mb-1.5 text-xs font-bold text-[#0F2942]">
+                      <span>উভয় একসাথে (Combined)</span>
+                      <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+                        {effectiveLeaders.length + effectiveTrainers.length}
                       </span>
                     </div>
-                    <div className="grid grid-cols-2 gap-1.5">
+                    <div className="grid grid-cols-3 gap-1.5">
                       <button
-                        onClick={() => handleExportRanking('both', 'pdf')}
-                        className="cursor-pointer px-2 py-1 bg-rose-600 hover:bg-rose-500 text-white rounded text-[11px] font-bold text-center flex items-center justify-center gap-1"
+                        type="button"
+                        onClick={() => handleExportRanking('both', 'pdf', activeStyle)}
+                        className="cursor-pointer min-h-[36px] px-2 py-1 bg-[#0F2942] hover:bg-[#173A5C] text-white rounded text-xs font-semibold"
                       >
-                        <FileText className="w-3 h-3" />
-                        <span>PDF</span>
+                        PDF
                       </button>
                       <button
-                        onClick={() => handleExportRanking('both', 'image')}
-                        className="cursor-pointer px-2 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-[11px] font-bold text-center flex items-center justify-center gap-1"
+                        type="button"
+                        onClick={() => handleExportRanking('both', 'image', activeStyle)}
+                        className="cursor-pointer min-h-[36px] px-2 py-1 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded text-xs font-semibold"
                       >
-                        <Download className="w-3 h-3" />
-                        <span>ইমেজ (PNG)</span>
+                        Image
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleExportRankingCSV('both')}
+                        className="cursor-pointer min-h-[36px] px-2 py-1 bg-white hover:bg-slate-100 text-[#33475B] border border-slate-300 rounded text-xs font-semibold"
+                      >
+                        CSV
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Leader Only */}
+                  <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                    <div className="flex items-center justify-between mb-1.5 text-xs font-bold text-slate-800">
+                      <span>শুধু টিম লিডার</span>
+                      <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+                        {effectiveLeaders.length}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleExportRanking('leader', 'pdf', activeStyle)}
+                        className="cursor-pointer min-h-[36px] px-2 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded text-xs font-semibold"
+                      >
+                        PDF
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleExportRanking('leader', 'image', activeStyle)}
+                        className="cursor-pointer min-h-[36px] px-2 py-1 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded text-xs font-semibold"
+                      >
+                        Image
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleExportRankingCSV('leader')}
+                        className="cursor-pointer min-h-[36px] px-2 py-1 bg-white hover:bg-slate-100 text-[#33475B] border border-slate-300 rounded text-xs font-semibold"
+                      >
+                        CSV
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Trainer Only */}
+                  <div className="bg-white p-2.5 rounded-lg border border-slate-200">
+                    <div className="flex items-center justify-between mb-1.5 text-xs font-bold text-slate-800">
+                      <span>শুধু টিম ট্রেইনার</span>
+                      <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+                        {effectiveTrainers.length}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleExportRanking('trainer', 'pdf', activeStyle)}
+                        className="cursor-pointer min-h-[36px] px-2 py-1 bg-[#14532D] hover:bg-[#166534] text-white rounded text-xs font-semibold"
+                      >
+                        PDF
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleExportRanking('trainer', 'image', activeStyle)}
+                        className="cursor-pointer min-h-[36px] px-2 py-1 bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 rounded text-xs font-semibold"
+                      >
+                        Image
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleExportRankingCSV('trainer')}
+                        className="cursor-pointer min-h-[36px] px-2 py-1 bg-white hover:bg-slate-100 text-[#33475B] border border-slate-300 rounded text-xs font-semibold"
+                      >
+                        CSV
                       </button>
                     </div>
                   </div>
@@ -1663,10 +2064,11 @@ export const RankingSection: React.FC<RankingSectionProps> = ({
             </div>
 
             <button
+              type="button"
               onClick={handlePrint}
-              className="cursor-pointer hidden sm:inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-bold text-slate-300 hover:text-white hover:bg-slate-800 border border-slate-700 transition-colors"
+              className="cursor-pointer hidden sm:inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-lg text-xs font-medium text-slate-700 hover:text-slate-950 hover:bg-slate-100 border border-slate-200 transition-colors"
             >
-              <Printer className="w-4 h-4" />
+              <Printer className="w-3.5 h-3.5" />
               <span>প্রিন্ট</span>
             </button>
           </div>
@@ -1674,88 +2076,105 @@ export const RankingSection: React.FC<RankingSectionProps> = ({
 
         {/* Collapsible Raw Data Paste Box */}
         {isRawPasteOpen && (
-          <div className="mt-4 p-4 rounded-xl bg-slate-950/80 border border-indigo-500/40 space-y-3">
+          <div className="mt-3 p-4 rounded-xl bg-[#F8FAFC] border border-slate-200 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <ClipboardPaste className="w-4 h-4 text-indigo-400" />
-                <h4 className="text-xs font-bold text-indigo-300">
-                  র ডাটা পেস্ট বক্স (পোর্টাল থেকে কপি করা টেবিল টেক্সট এখানে দিন)
+                <ClipboardPaste className="w-4 h-4 text-[#0F2942]" />
+                <h4 className="text-xs font-bold text-slate-900">
+                  র ডাটা পেস্ট বক্স (পোর্টাল থেকে কপি করা টেবিল টেক্সট)
                 </h4>
               </div>
               <button
+                type="button"
                 onClick={() => setIsRawPasteOpen(false)}
-                className="text-slate-400 hover:text-white"
+                className="cursor-pointer p-1 text-slate-400 hover:text-slate-700"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex items-center gap-4 text-xs font-semibold text-slate-300">
-              <span>কার জন্য পেস্ট করছেন?</span>
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="radio"
-                  name="pasteTargetRole"
-                  checked={rawPasteRole === 'leader'}
-                  onChange={() => setRawPasteRole('leader')}
-                  className="text-blue-600 focus:ring-blue-500"
-                />
-                <span>👑 টিম লিডার (ব্যালেন্স ÷ ৬০ = কনভার্ট)</span>
-              </label>
-
-              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                <input
-                  type="radio"
-                  name="pasteTargetRole"
-                  checked={rawPasteRole === 'trainer'}
-                  onChange={() => setRawPasteRole('trainer')}
-                  className="text-emerald-600 focus:ring-emerald-500"
-                />
-                <span>⚡ টিম ট্রেইনার (ব্যালেন্স ÷ ৫০ = কনভার্ট)</span>
-              </label>
+            <div className="flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-700">
+              <span>রোল নির্বাচন:</span>
+              <div className="inline-flex bg-white p-0.5 rounded-lg border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setRawPasteRole('leader')}
+                  className={`cursor-pointer px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                    rawPasteRole === 'leader' ? 'bg-[#0F2942] text-white' : 'text-slate-600'
+                  }`}
+                >
+                  টিম লিডার (÷ ৬০)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRawPasteRole('trainer')}
+                  className={`cursor-pointer px-3 py-1.5 rounded-md text-xs font-semibold transition-colors ${
+                    rawPasteRole === 'trainer' ? 'bg-[#14532D] text-white' : 'text-slate-600'
+                  }`}
+                >
+                  টিম ট্রেইনার (÷ ৫০)
+                </button>
+              </div>
             </div>
 
             <textarea
               value={rawPasteText}
               onChange={(e) => setRawPasteText(e.target.value)}
               placeholder={`উদাহরণস্বরূপ পোর্টালের রো কপি করে এখানে পেস্ট করুন:\n1\tShimu Akter\tshimuakter121@gmail.com\t-01980217934\t0.00\tDebit\n2\tTasfiha Riya\ttasfihariya211@gmail.com\t01709455654\t1860.00\tDebit`}
-              className="w-full h-24 p-2.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono text-slate-200 focus:outline-hidden focus:border-indigo-500"
+              className="w-full h-24 p-3 rounded-lg bg-white border border-slate-300 text-xs font-mono text-slate-800 focus:outline-hidden focus:border-[#0F2942]"
             />
 
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] text-slate-400">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <span className="text-[11px] text-slate-500">
                 * যাদের ব্যালেন্স বা কনভার্ট ০ থাকবে তাদেরকে স্বয়ংক্রিয়ভাবে বাদ দেওয়া হবে।
               </span>
               <button
+                type="button"
                 onClick={handleProcessRawPaste}
                 disabled={!rawPasteText.trim()}
-                className="cursor-pointer px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs disabled:opacity-50 transition-all shadow-md"
+                className="cursor-pointer min-h-[40px] px-4 py-2 rounded-lg bg-[#0F2942] hover:bg-[#173A5C] text-white font-semibold text-xs disabled:opacity-50 transition-colors"
               >
                 স্বয়ংক্রিয় র‍্যাঙ্কিং তৈরি করুন
               </button>
             </div>
           </div>
         )}
-      </div>
+      </section>
 
-      {/* Main Ranking Layout: Center the Card Poster for Screen View */}
-      <div className="flex flex-col items-center justify-center p-2 sm:p-4">
-        {/* On-screen view poster */}
+      {/* Main Ranking Layout: Responsive Poster Preview */}
+      <div
+        ref={combinedPreviewContainerRef}
+        className="w-full flex flex-col items-center justify-center py-2"
+      >
         {activeTab === 'both' ? (
-          <PremiumCombinedPoster
-            id="ranking-poster-view"
-            seniorLeaders={seniorLeaders}
-            leaders={effectiveLeaders}
-            trainers={effectiveTrainers}
-            showSeniorLeaders={showSeniorLeaders}
-            metadata={metadata}
-            currentDateTime={currentDateTime}
-            frameStyle={{
-              transform: 'scale(0.55)', // Scaled down for preview
-              transformOrigin: 'top center',
-              marginBottom: '-500px' // Compensate for scale
+          <div
+            style={{
+              width: `${Math.round(800 * combinedScale)}px`,
+              height: `${Math.round(combinedPosterHeight * combinedScale)}px`,
+              overflow: 'hidden',
             }}
-          />
+            className="mx-auto rounded-xl border border-slate-200 shadow-sm bg-white"
+          >
+            <div
+              ref={combinedPosterMeasureRef}
+              style={{
+                width: '800px',
+                transform: `scale(${combinedScale})`,
+                transformOrigin: 'top left',
+              }}
+            >
+              <PremiumCombinedPoster
+                id="ranking-poster-view"
+                seniorLeaders={seniorLeaders}
+                leaders={effectiveLeaders}
+                trainers={effectiveTrainers}
+                showSeniorLeaders={showSeniorLeaders}
+                metadata={metadata}
+                currentDateTime={currentDateTime}
+                variant={activeStyle}
+              />
+            </div>
+          </div>
         ) : (
           <RankingCardPoster
             id="ranking-poster-view"
@@ -1769,15 +2188,12 @@ export const RankingSection: React.FC<RankingSectionProps> = ({
             frameClasses={getContainerFrameClasses()}
             frameStyle={getContainerFrameStyle()}
             showRoleBadge={false}
+            variant={activeStyle}
           />
         )}
       </div>
 
-      {/* =========================================================================
-          HIDDEN UNCONSTRAINED EXPORT CLONE CONTAINERS (For pristine high-res exports)
-          Renders 3 dedicated templates (Leader, Trainer, Both Combined)
-          Guaranteeing separate & combined downloads at any time without flicker!
-         ========================================================================= */}
+      {/* HIDDEN UNCONSTRAINED EXPORT CLONE CONTAINERS */}
       <div
         id="ranking-export-wrapper"
         className="pointer-events-none print:static print:z-auto print:pointer-events-auto"
@@ -1790,7 +2206,6 @@ export const RankingSection: React.FC<RankingSectionProps> = ({
           visibility: 'visible',
         }}
       >
-        {/* 1. Team Leader Poster Export */}
         <RankingCardPoster
           id="ranking-poster-export-leader"
           items={effectiveLeaders}
@@ -1802,9 +2217,9 @@ export const RankingSection: React.FC<RankingSectionProps> = ({
           currentDateTime={currentDateTime}
           frameStyle={getExportFrameStyle()}
           showRoleBadge={false}
+          variant="official"
         />
 
-        {/* 2. Team Trainer Poster Export */}
         <RankingCardPoster
           id="ranking-poster-export-trainer"
           items={effectiveTrainers}
@@ -1816,9 +2231,9 @@ export const RankingSection: React.FC<RankingSectionProps> = ({
           currentDateTime={currentDateTime}
           frameStyle={getExportFrameStyle()}
           showRoleBadge={false}
+          variant="official"
         />
 
-        {/* 3. Both Together Combined Poster Export (Premium Design) */}
         <PremiumCombinedPoster
           id="ranking-poster-export-both"
           seniorLeaders={seniorLeaders}
@@ -1827,95 +2242,188 @@ export const RankingSection: React.FC<RankingSectionProps> = ({
           showSeniorLeaders={showSeniorLeaders}
           metadata={metadata}
           currentDateTime={currentDateTime}
+          variant="official"
         />
 
-        {/* 4. Active Tab alias for default download calls */}
+        {/* Compact Screenshot-Style Ranking Export Containers */}
         <RankingCardPoster
-          id="ranking-poster-export"
-          items={displayItems}
-          title={getMainTitleText()}
-          subTitle={getSubTitleText()}
+          id="ranking-poster-export-compact-leader"
+          items={effectiveLeaders}
+          title="TEAM LEADER RANKING"
+          subTitle="Team Leader Ranking"
           periodMonth={metadata.periodMonth}
           adminName={metadata.adminName}
           adminRole={metadata.adminRole}
           currentDateTime={currentDateTime}
           frameStyle={getExportFrameStyle()}
-          showRoleBadge={activeTab === 'both'}
+          showRoleBadge={false}
+          variant="compact"
         />
+
+        <RankingCardPoster
+          id="ranking-poster-export-compact-trainer"
+          items={effectiveTrainers}
+          title="TEAM TRAINER RANKING"
+          subTitle="Team Trainer Ranking"
+          periodMonth={metadata.periodMonth}
+          adminName={metadata.adminName}
+          adminRole={metadata.adminRole}
+          currentDateTime={currentDateTime}
+          frameStyle={getExportFrameStyle()}
+          showRoleBadge={false}
+          variant="compact"
+        />
+
+        <PremiumCombinedPoster
+          id="ranking-poster-export-compact-both"
+          seniorLeaders={seniorLeaders}
+          leaders={effectiveLeaders}
+          trainers={effectiveTrainers}
+          showSeniorLeaders={showSeniorLeaders}
+          metadata={metadata}
+          currentDateTime={currentDateTime}
+          variant="compact"
+        />
+
+        {activeTab === 'both' ? (
+          <PremiumCombinedPoster
+            id="ranking-poster-export"
+            seniorLeaders={seniorLeaders}
+            leaders={effectiveLeaders}
+            trainers={effectiveTrainers}
+            showSeniorLeaders={showSeniorLeaders}
+            metadata={metadata}
+            currentDateTime={currentDateTime}
+            variant={activeStyle}
+          />
+        ) : (
+          <RankingCardPoster
+            id="ranking-poster-export"
+            items={displayItems}
+            title={getMainTitleText()}
+            subTitle={getSubTitleText()}
+            periodMonth={metadata.periodMonth}
+            adminName={metadata.adminName}
+            adminRole={metadata.adminRole}
+            currentDateTime={currentDateTime}
+            frameStyle={getExportFrameStyle()}
+            showRoleBadge={false}
+            variant={activeStyle}
+          />
+        )}
       </div>
 
-      {/* =========================================================
-          MANAGEMENT / EDIT TABLE FOR ADMIN (Direct manipulation)
-          Only Name, Role, Convert & Action (No Balance Displayed)
-         ========================================================= */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl text-white no-print">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+      {/* MANAGEMENT / EDIT TABLE FOR ADMIN (Dual Responsive: Mobile Cards + Desktop Table) */}
+      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden no-print">
+        <div className="px-4 py-3.5 bg-[#F8FAFC] border-b border-slate-200 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Sliders className="w-4 h-4 text-amber-400" />
-            <h3 className="text-sm font-bold text-slate-200">
-              র‍্যাঙ্কিং টেবিল ডাটা এডিটর ও সদস্য তালিকা ({displayItems.length} জন)
+            <Sliders className="w-4 h-4 text-[#0F2942]" />
+            <h3 className="text-sm font-bold text-slate-900">
+              র‍্যাঙ্কিং সদস্য তালিকা ({displayItems.length} জন)
             </h3>
           </div>
           <button
+            type="button"
             onClick={() => setIsAddModalOpen(true)}
-            className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-colors shadow-xs"
+            className="cursor-pointer inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-lg text-xs font-semibold bg-[#0F2942] hover:bg-[#173A5C] text-white transition-colors shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>নতুন সদস্য যোগ করুন</span>
+            <span>নতুন সদস্য</span>
           </button>
         </div>
 
-        <div className="mt-3 overflow-x-auto">
+        {/* Mobile Touch Card List */}
+        <div className="md:hidden divide-y divide-slate-200">
+          {displayItems.map((item, idx) => (
+            <div key={`manage-mob-${item.id}`} className="p-3.5 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold font-mono text-[#0F2942] tabular-nums">
+                    #{idx + 1}
+                  </span>
+                  <span className="text-sm font-bold text-slate-900 truncate">
+                    {item.name}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-2">
+                  <span>
+                    {item.role === 'leader' ? 'টিম লিডার' : item.role === 'senior' ? 'সিনিয়র লিডার' : 'টিম ট্রেইনার'}
+                  </span>
+                  {item.emailOrPhone && <span className="truncate">• {item.emailOrPhone}</span>}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-sm font-bold font-mono text-[#14532D] tabular-nums px-2">
+                  {item.convert}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setEditingItem(item)}
+                  className="cursor-pointer w-10 h-10 rounded-lg border border-slate-200 flex items-center justify-center text-slate-700 hover:bg-slate-50"
+                  aria-label={`Edit ${item.name}`}
+                >
+                  <Edit2 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setItemToDelete({ id: item.id, role: item.role as 'leader' | 'trainer' | 'senior', name: item.name })}
+                  className="cursor-pointer w-10 h-10 rounded-lg border border-rose-200 bg-rose-50 flex items-center justify-center text-rose-700 hover:bg-rose-100"
+                  aria-label={`Delete ${item.name}`}
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
-              <tr className="border-b border-slate-800 text-slate-400 font-bold uppercase text-[10px]">
-                <th className="py-2.5 px-3">র‍্যাঙ্ক</th>
-                <th className="py-2.5 px-3">নাম</th>
-                <th className="py-2.5 px-3">রোল</th>
-                <th className="py-2.5 px-3">কনভার্ট সংখ্যা</th>
-                <th className="py-2.5 px-3 text-right">অ্যাকশন</th>
+              <tr className="bg-[#F8FAFC] border-b border-slate-200 text-slate-600 font-semibold uppercase text-[11px]">
+                <th className="py-2.5 px-4">র‍্যাঙ্ক</th>
+                <th className="py-2.5 px-4">নাম</th>
+                <th className="py-2.5 px-4">পদবী</th>
+                <th className="py-2.5 px-4 text-right">কনভার্ট সংখ্যা</th>
+                <th className="py-2.5 px-4 text-right">অ্যাকশন</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60 font-medium">
+            <tbody className="divide-y divide-slate-200">
               {displayItems.map((item, idx) => (
-                <tr key={`manage-${item.id}`} className="hover:bg-slate-800/40 transition-colors">
-                  <td className="py-2.5 px-3 font-bold text-amber-400">#{idx + 1}</td>
-                  <td className="py-2.5 px-3 font-bold text-white">
+                <tr key={`manage-${item.id}`} className="hover:bg-slate-50 transition-colors">
+                  <td className="py-2.5 px-4 font-bold font-mono text-[#0F2942] tabular-nums">
+                    #{idx + 1}
+                  </td>
+                  <td className="py-2.5 px-4 font-semibold text-slate-900">
                     {item.name}
                     {item.emailOrPhone && (
-                      <span className="block text-[10px] text-slate-400 font-normal">
+                      <span className="block text-[11px] text-slate-500 font-normal">
                         {item.emailOrPhone}
                       </span>
                     )}
                   </td>
-                  <td className="py-2.5 px-3">
-                    <span
-                      className={`text-[10px] px-2 py-0.5 rounded font-extrabold uppercase ${
-                        item.role === 'leader'
-                          ? 'bg-blue-900/60 text-blue-300 border border-blue-700/50'
-                          : item.role === 'senior'
-                          ? 'bg-purple-900/60 text-purple-300 border border-purple-700/50'
-                          : 'bg-emerald-900/60 text-emerald-300 border border-emerald-700/50'
-                      }`}
-                    >
-                      {item.role === 'leader' ? 'টিম লিডার' : item.role === 'senior' ? 'সিনিয়র টিম লিডার' : 'টিম ট্রেইনার'}
-                    </span>
+                  <td className="py-2.5 px-4 text-slate-700 font-medium">
+                    {item.role === 'leader' ? 'টিম লিডার' : item.role === 'senior' ? 'সিনিয়র টিম লিডার' : 'টিম ট্রেইনার'}
                   </td>
-                  <td className="py-2.5 px-3 font-mono font-black text-emerald-400 text-sm">
+                  <td className="py-2.5 px-4 text-right font-mono font-bold text-[#14532D] text-sm tabular-nums">
                     {item.convert}
                   </td>
-                  <td className="py-2.5 px-3 text-right">
-                    <div className="flex items-center justify-end gap-1.5">
+                  <td className="py-2.5 px-4 text-right">
+                    <div className="inline-flex items-center justify-end gap-1.5">
                       <button
+                        type="button"
                         onClick={() => setEditingItem(item)}
-                        className="cursor-pointer p-1.5 rounded hover:bg-slate-800 text-sky-400 hover:text-sky-300 transition-colors"
+                        className="cursor-pointer p-1.5 rounded-md border border-slate-200 hover:bg-slate-100 text-slate-700 transition-colors"
                         title="Edit convert or details"
                       >
                         <Edit2 className="w-3.5 h-3.5" />
                       </button>
                       <button
+                        type="button"
                         onClick={() => setItemToDelete({ id: item.id, role: item.role as 'leader' | 'trainer' | 'senior', name: item.name })}
-                        className="cursor-pointer p-1.5 rounded hover:bg-rose-950/40 text-rose-400 hover:text-rose-300 transition-colors"
+                        className="cursor-pointer p-1.5 rounded-md border border-rose-200 hover:bg-rose-50 text-rose-700 transition-colors"
                         title="Remove from ranking"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -1927,22 +2435,21 @@ export const RankingSection: React.FC<RankingSectionProps> = ({
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
 
-      {/* =========================================================
-          ADD MEMBER MODAL
-         ========================================================= */}
+      {/* ADD MEMBER MODAL */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs no-print">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-md w-full shadow-2xl text-white space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-              <h3 className="text-base font-bold text-amber-400 flex items-center gap-2">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs no-print">
+          <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 max-w-md w-full shadow-xl text-slate-900 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <h3 className="text-base font-bold text-[#0F2942] flex items-center gap-2">
                 <Plus className="w-4 h-4" />
                 <span>র‍্যাঙ্কিংয়ে নতুন সদস্য যুক্ত করুন</span>
               </h3>
               <button
+                type="button"
                 onClick={() => setIsAddModalOpen(false)}
-                className="text-slate-400 hover:text-white"
+                className="cursor-pointer p-1 text-slate-400 hover:text-slate-700"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1950,68 +2457,63 @@ export const RankingSection: React.FC<RankingSectionProps> = ({
 
             <form onSubmit={handleSaveNewItem} className="space-y-4 text-xs font-semibold">
               <div>
-                <label className="block text-slate-300 mb-1">সদস্যের নাম *</label>
+                <label className="block text-slate-700 mb-1">সদস্যের নাম *</label>
                 <input
                   type="text"
                   name="name"
                   required
                   placeholder="যেমন: Shimu Akter"
-                  className="w-full p-2.5 rounded-lg bg-slate-800 border border-slate-700 text-white focus:outline-hidden focus:border-amber-400"
+                  className="w-full min-h-[42px] px-3 rounded-lg bg-white border border-slate-300 text-slate-900 focus:outline-hidden focus:border-[#0F2942]"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-300 mb-1">ইমেইল বা ফোন (ঐচ্ছিক)</label>
+                <label className="block text-slate-700 mb-1">ইমেইল বা ফোন (ঐচ্ছিক)</label>
                 <input
                   type="text"
                   name="emailOrPhone"
-                  placeholder="যেমন: 01700000000 বা test@gmail.com"
-                  className="w-full p-2.5 rounded-lg bg-slate-800 border border-slate-700 text-white focus:outline-hidden focus:border-amber-400"
+                  placeholder="যেমন: 01700000000"
+                  className="w-full min-h-[42px] px-3 rounded-lg bg-white border border-slate-300 text-slate-900 focus:outline-hidden focus:border-[#0F2942]"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-300 mb-1">পদবী / রোল *</label>
+                <label className="block text-slate-700 mb-1">পদবী / রোল *</label>
                 <select
                   name="role"
                   defaultValue={editingItem?.role || (activeTab === 'trainer' ? 'trainer' : 'leader')}
-                  className="w-full p-2.5 rounded-lg bg-slate-800 border border-slate-700 text-white focus:outline-hidden focus:border-amber-400"
+                  className="w-full min-h-[42px] px-3 rounded-lg bg-white border border-slate-300 text-slate-900 focus:outline-hidden focus:border-[#0F2942]"
                 >
-                  <option value="leader">👑 টিম লিডার</option>
-                  <option value="trainer">⚡ টিম ট্রেইনার</option>
-                  <option value="senior">💎 সিনিয়র টিম লিডার</option>
+                  <option value="leader">টিম লিডার</option>
+                  <option value="trainer">টিম ট্রেইনার</option>
+                  <option value="senior">সিনিয়র টিম লিডার</option>
                 </select>
               </div>
 
               <div>
-                <label className="block text-slate-300 mb-1">
-                  মোট কনভার্ট সংখ্যা (সরাসরি কনভার্ট লিখুন) *
-                </label>
+                <label className="block text-slate-700 mb-1">মোট কনভার্ট সংখ্যা *</label>
                 <input
                   type="number"
                   name="convert"
                   defaultValue="0"
                   min="0"
                   step="1"
-                  placeholder="যেমন: 31 অথবা 0"
-                  className="w-full p-2.5 rounded-lg bg-slate-800 border border-slate-700 text-emerald-400 font-mono font-bold text-sm focus:outline-hidden focus:border-emerald-500"
+                  placeholder="যেমন: 31"
+                  className="w-full min-h-[42px] px-3 rounded-lg bg-white border border-slate-300 text-[#14532D] font-mono font-bold text-sm focus:outline-hidden focus:border-[#0F2942]"
                 />
-                <p className="text-[10px] text-slate-400 mt-1">
-                  * ০ (শূন্য) সহ যেকোনো সংখ্যা দিতে পারেন।
-                </p>
               </div>
 
               <div className="pt-2 flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsAddModalOpen(false)}
-                  className="cursor-pointer px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold"
+                  className="cursor-pointer min-h-[40px] px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold"
                 >
                   বাতিল
                 </button>
                 <button
                   type="submit"
-                  className="cursor-pointer px-5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold shadow-md"
+                  className="cursor-pointer min-h-[40px] px-5 py-2 rounded-lg bg-[#0F2942] hover:bg-[#173A5C] text-white font-semibold"
                 >
                   যোগ করুন
                 </button>
@@ -2021,20 +2523,19 @@ export const RankingSection: React.FC<RankingSectionProps> = ({
         </div>
       )}
 
-      {/* =========================================================
-          EDIT MEMBER MODAL (Zero Allowed & Quick Delete Action)
-         ========================================================= */}
+      {/* EDIT MEMBER MODAL */}
       {editingItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs no-print">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-md w-full shadow-2xl text-white space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-              <h3 className="text-base font-bold text-sky-400 flex items-center gap-2">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs no-print">
+          <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 max-w-md w-full shadow-xl text-slate-900 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <h3 className="text-base font-bold text-[#0F2942] flex items-center gap-2">
                 <Edit2 className="w-4 h-4" />
                 <span>র‍্যাঙ্কিং তথ্য এডিট করুন</span>
               </h3>
               <button
+                type="button"
                 onClick={() => setEditingItem(null)}
-                className="text-slate-400 hover:text-white"
+                className="cursor-pointer p-1 text-slate-400 hover:text-slate-700"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2042,43 +2543,41 @@ export const RankingSection: React.FC<RankingSectionProps> = ({
 
             <form onSubmit={handleUpdateItem} className="space-y-4 text-xs font-semibold">
               <div>
-                <label className="block text-slate-300 mb-1">নাম</label>
+                <label className="block text-slate-700 mb-1">নাম</label>
                 <input
                   type="text"
                   name="name"
                   defaultValue={editingItem.name}
                   required
-                  className="w-full p-2.5 rounded-lg bg-slate-800 border border-slate-700 text-white focus:outline-hidden focus:border-sky-400"
+                  className="w-full min-h-[42px] px-3 rounded-lg bg-white border border-slate-300 text-slate-900 focus:outline-hidden focus:border-[#0F2942]"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-300 mb-1">ইমেইল বা ফোন</label>
+                <label className="block text-slate-700 mb-1">ইমেইল বা ফোন</label>
                 <input
                   type="text"
                   name="emailOrPhone"
                   defaultValue={editingItem.emailOrPhone || ''}
-                  className="w-full p-2.5 rounded-lg bg-slate-800 border border-slate-700 text-white focus:outline-hidden focus:border-sky-400"
+                  className="w-full min-h-[42px] px-3 rounded-lg bg-white border border-slate-300 text-slate-900 focus:outline-hidden focus:border-[#0F2942]"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-300 mb-1">পদবী / রোল *</label>
+                <label className="block text-slate-700 mb-1">পদবী / রোল *</label>
                 <select
                   name="role"
                   defaultValue={editingItem.role}
-                  className="w-full p-2.5 rounded-lg bg-slate-800 border border-slate-700 text-white focus:outline-hidden focus:border-sky-400"
+                  className="w-full min-h-[42px] px-3 rounded-lg bg-white border border-slate-300 text-slate-900 focus:outline-hidden focus:border-[#0F2942]"
                 >
-                  <option value="leader">👑 টিম লিডার</option>
-                  <option value="trainer">⚡ টিম ট্রেইনার</option>
-                  <option value="senior">💎 সিনিয়র টিম লিডার</option>
+                  <option value="leader">টিম লিডার</option>
+                  <option value="trainer">টিম ট্রেইনার</option>
+                  <option value="senior">সিনিয়র টিম লিডার</option>
                 </select>
               </div>
 
               <div>
-                <label className="block text-slate-300 mb-1">
-                  কনভার্ট সংখ্যা (০ বসিয়ে সেভ করা যাবে)
-                </label>
+                <label className="block text-slate-700 mb-1">কনভার্ট সংখ্যা</label>
                 <div className="flex items-center gap-2">
                   <input
                     type="number"
@@ -2086,7 +2585,7 @@ export const RankingSection: React.FC<RankingSectionProps> = ({
                     defaultValue={editingItem.convert}
                     min="0"
                     step="1"
-                    className="w-full p-2.5 rounded-lg bg-slate-800 border border-slate-700 text-emerald-400 font-mono font-bold text-sm focus:outline-hidden focus:border-emerald-500"
+                    className="w-full min-h-[42px] px-3 rounded-lg bg-white border border-slate-300 text-[#14532D] font-mono font-bold text-sm focus:outline-hidden focus:border-[#0F2942]"
                   />
                   <button
                     type="button"
@@ -2094,18 +2593,14 @@ export const RankingSection: React.FC<RankingSectionProps> = ({
                       const input = e.currentTarget.parentElement?.querySelector('input[name="convert"]') as HTMLInputElement;
                       if (input) input.value = '0';
                     }}
-                    className="cursor-pointer px-3 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-bold border border-slate-700 shrink-0 transition-colors"
-                    title="কনভার্ট ০ সেট করুন"
+                    className="cursor-pointer min-h-[42px] px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold border border-slate-300 shrink-0"
                   >
                     ০ সেট
                   </button>
                 </div>
-                <p className="text-[10px] text-slate-400 mt-1">
-                  * চাইলে ০ (শূন্য) বসিয়ে সেভ করতে পারেন অথবা নিচের বাটনে সরাসরি বাদ দিতে পারেন।
-                </p>
               </div>
 
-              <div className="pt-3 border-t border-slate-800 flex items-center justify-between gap-2">
+              <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -2113,23 +2608,23 @@ export const RankingSection: React.FC<RankingSectionProps> = ({
                     setEditingItem(null);
                     handleDeleteItem(toDel.id, toDel.role, toDel.name);
                   }}
-                  className="cursor-pointer px-3 py-2 rounded-lg bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-800/50 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                  className="cursor-pointer min-h-[40px] px-3 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold flex items-center gap-1.5"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span>তালিকা থেকে বাদ দিন</span>
+                  <span>বাদ দিন</span>
                 </button>
 
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setEditingItem(null)}
-                    className="cursor-pointer px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold"
+                    className="cursor-pointer min-h-[40px] px-4 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold"
                   >
                     বাতিল
                   </button>
                   <button
                     type="submit"
-                    className="cursor-pointer px-5 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold shadow-md"
+                    className="cursor-pointer min-h-[40px] px-5 py-2 rounded-lg bg-[#0F2942] hover:bg-[#173A5C] text-white font-semibold"
                   >
                     আপডেট করুন
                   </button>
@@ -2140,36 +2635,34 @@ export const RankingSection: React.FC<RankingSectionProps> = ({
         </div>
       )}
 
-      {/* =========================================================
-          DELETE CONFIRMATION MODAL (In-App Modal - 100% Reliable in iFrames)
-         ========================================================= */}
+      {/* DELETE CONFIRMATION MODAL */}
       {itemToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs no-print animate-in fade-in">
-          <div className="bg-slate-900 border border-rose-500/40 rounded-2xl p-6 max-w-sm w-full shadow-2xl text-white space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-xs no-print">
+          <div className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 max-w-sm w-full shadow-xl text-slate-900 space-y-4">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-full bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center shrink-0">
                 <Trash2 className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-white">র‍্যাঙ্কিং থেকে বাদ দিন</h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  আপনি কি নিশ্চিতভাবে এই সদস্যকে র‍্যাঙ্কিং তালিকা থেকে বাদ দিতে চান?
+                <h3 className="text-sm font-bold text-slate-950">র‍্যাঙ্কিং থেকে বাদ দিন</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  এই সদস্যকে তালিকা থেকে বাদ দিতে চান?
                 </p>
               </div>
             </div>
 
-            <div className="p-3 rounded-lg bg-slate-800/80 border border-slate-700/60 text-xs">
-              <div className="font-bold text-amber-300 text-sm">{itemToDelete.name}</div>
-              <div className="text-[11px] text-slate-400 mt-0.5">
-                {itemToDelete.role === 'leader' ? '👑 টিম লিডার' : itemToDelete.role === 'senior' ? '🌟 সিনিয়র টিম লিডার' : '⚡ টিম ট্রেইনার'}
+            <div className="p-3 rounded-lg bg-[#F8FAFC] border border-slate-200 text-xs">
+              <div className="font-bold text-slate-900 text-sm">{itemToDelete.name}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                {itemToDelete.role === 'leader' ? 'টিম লিডার' : itemToDelete.role === 'senior' ? 'সিনিয়র টিম লিডার' : 'টিম ট্রেইনার'}
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => setItemToDelete(null)}
-                className="cursor-pointer px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold"
+                className="cursor-pointer min-h-[40px] px-3.5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold"
               >
                 বাতিল
               </button>
@@ -2180,7 +2673,7 @@ export const RankingSection: React.FC<RankingSectionProps> = ({
                   setItemToDelete(null);
                   handleDeleteItem(target.id, target.role, target.name);
                 }}
-                className="cursor-pointer px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-rose-900/30"
+                className="cursor-pointer min-h-[40px] px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1.5"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>হ্যাঁ, বাদ দিন</span>

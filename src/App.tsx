@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Employee, SalarySheetMetadata } from './types/salary';
 import {
   INITIAL_TEAM_LEADERS,
@@ -14,6 +14,7 @@ import {
 import {
   downloadSalarySheetImage,
   downloadSalarySheetPDF,
+  downloadSalarySheetCSV,
   downloadRankingPosterImage,
   downloadRankingPosterPDF,
   printSalarySheet,
@@ -31,22 +32,18 @@ import {
   Eye,
   Edit3,
   CheckCircle2,
-  FileDown,
   Info,
-  Layers,
   Settings,
-  AlertTriangle,
-  RotateCcw,
   Trash2,
   Maximize2,
   ZoomIn,
   ZoomOut,
-  Trophy,
   FileText,
+  FileSpreadsheet,
   Image as ImageIcon,
   Users,
-  Crown,
-  Award,
+  UserCheck,
+  GraduationCap,
 } from 'lucide-react';
 
 export default function App() {
@@ -87,26 +84,35 @@ export default function App() {
     return INITIAL_METADATA;
   });
 
-  // 2. View & UI State
+  // 2. View & Responsive Scaling State
   const [viewMode, setViewMode] = useState<ViewMode>('preview');
-  const [previewScale, setPreviewScale] = useState<number>(100);
+  const [previewZoomMode, setPreviewZoomMode] = useState<'fit' | 'manual'>('fit');
+  const [manualPreviewScale, setManualPreviewScale] = useState<number>(100);
+  const [fitScale, setFitScale] = useState<number>(1);
+  const [docNaturalHeight, setDocNaturalHeight] = useState<number>(1200);
+
+  const previewContainerRef = useRef<HTMLDivElement>(null);
+  const docMeasureRef = useRef<HTMLDivElement>(null);
+
   const [editorScale, setEditorScale] = useState<number>(() => {
     try {
       const saved = localStorage.getItem('uep_editor_scale');
-      return saved ? Math.min(130, Math.max(50, Number(saved))) : 100;
+      return saved ? Math.min(120, Math.max(60, Number(saved))) : 100;
     } catch {
       return 100;
     }
   });
+
   const [isDownloadingPDF, setIsDownloadingPDF] = useState(false);
   const [isDownloadingImage, setIsDownloadingImage] = useState(false);
   const [salaryPreviewFilter, setSalaryPreviewFilter] = useState<'all' | 'leaders' | 'trainers'>('all');
+  const [salarySheetStyle, setSalarySheetStyle] = useState<'official' | 'compact'>('official');
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isRulesOpen, setIsRulesOpen] = useState(false);
   const [isAllClearOpen, setIsAllClearOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // 3. System Date & Time (Automatically generated and kept current)
+  // 3. System Date & Time
   const [currentDateTime, setCurrentDateTime] = useState({
     date: new Date().toLocaleDateString('en-GB', {
       day: '2-digit',
@@ -121,7 +127,6 @@ export default function App() {
     }),
   });
 
-  // Keep date & time updated every 10 seconds
   useEffect(() => {
     const timer = setInterval(() => {
       const now = new Date();
@@ -142,7 +147,36 @@ export default function App() {
     return () => clearInterval(timer);
   }, []);
 
-  // Save to localStorage whenever data changes
+  // Measure preview viewport to fit 1080px OfficialSalaryDocument cleanly on phones & laptops
+  useEffect(() => {
+    const updatePreviewDimensions = () => {
+      const container = previewContainerRef.current;
+      const docEl = docMeasureRef.current;
+      if (container) {
+        const availableWidth = Math.max(280, container.clientWidth);
+        const computed = Math.min(1, availableWidth / 1080);
+        setFitScale(computed);
+      }
+      if (docEl) {
+        setDocNaturalHeight(docEl.offsetHeight || 1200);
+      }
+    };
+
+    updatePreviewDimensions();
+    const ro =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(updatePreviewDimensions)
+        : null;
+    if (ro && previewContainerRef.current) ro.observe(previewContainerRef.current);
+    if (ro && docMeasureRef.current) ro.observe(docMeasureRef.current);
+    window.addEventListener('resize', updatePreviewDimensions);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', updatePreviewDimensions);
+    };
+  }, [viewMode, salaryPreviewFilter, salarySheetStyle, teamLeaders, teamTrainers, metadata]);
+
+  // Persist to localStorage
   useEffect(() => {
     try {
       localStorage.setItem('uep_salary_team_leaders', JSON.stringify(teamLeaders));
@@ -175,18 +209,18 @@ export default function App() {
     }
   }, [editorScale]);
 
-  const handleFitEditorToScreen = () => {
-    const containerWidth = typeof window !== 'undefined' ? window.innerWidth - 64 : 1050;
-    const optimalScale = Math.min(100, Math.max(50, Math.floor((containerWidth / 1060) * 100)));
-    setEditorScale(optimalScale);
-    showToast(`স্ক্রিন অনুযায়ী ${optimalScale}% এ ফিট করা হয়েছে`);
-  };
-
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => {
       setToastMessage(null);
     }, 3500);
+  };
+
+  const handleFitEditorToScreen = () => {
+    const containerWidth = typeof window !== 'undefined' ? window.innerWidth - 64 : 1050;
+    const optimalScale = Math.min(100, Math.max(60, Math.floor((containerWidth / 1060) * 100)));
+    setEditorScale(optimalScale);
+    showToast(`স্ক্রিন অনুযায়ী ${optimalScale}% এ ফিট করা হয়েছে`);
   };
 
   const handleImportTeamLeaders = (newEmployees: Employee[], mode: 'replace' | 'append') => {
@@ -212,18 +246,24 @@ export default function App() {
   // 4. Download Handlers
   const handleDownloadSalarySheet = async (
     target: 'all' | 'leaders' | 'trainers' = salaryPreviewFilter,
-    format: 'pdf' | 'image'
+    format: 'pdf' | 'image',
+    styleVariant: 'official' | 'compact' = salarySheetStyle
   ) => {
     try {
       if (format === 'pdf') setIsDownloadingPDF(true);
       else setIsDownloadingImage(true);
 
+      const prefix =
+        styleVariant === 'compact'
+          ? 'salary-sheet-document-export-compact'
+          : 'salary-sheet-document-export';
+
       const elementId =
         target === 'leaders'
-          ? 'salary-sheet-document-export-leaders'
+          ? `${prefix}-leaders`
           : target === 'trainers'
-          ? 'salary-sheet-document-export-trainers'
-          : 'salary-sheet-document-export-all';
+          ? `${prefix}-trainers`
+          : `${prefix}-all`;
 
       const label =
         target === 'leaders'
@@ -232,9 +272,11 @@ export default function App() {
           ? 'টিম ট্রেইনার'
           : 'উভয় একসাথে (সম্পূর্ণ)';
 
-      showToast(`${label} স্যালারি শিট ${format === 'pdf' ? 'PDF' : 'ইমেজ'} তৈরি হচ্ছে...`);
+      const styleLabel = styleVariant === 'compact' ? 'Compact ' : '';
+      showToast(`${label} ${styleLabel}স্যালারি শিট ${format === 'pdf' ? 'PDF' : 'ইমেজ'} তৈরি হচ্ছে...`);
       const cleanPeriod = metadata.periodMonth.replace(/\s+/g, '_');
-      const filename = `Unity_Earning_Salary_Sheet_${target.toUpperCase()}_${cleanPeriod}`;
+      const styleSuffix = styleVariant === 'compact' ? '_COMPACT' : '';
+      const filename = `Unity_Earning_Salary_Sheet_${target.toUpperCase()}${styleSuffix}_${cleanPeriod}`;
 
       if (format === 'pdf') {
         await downloadSalarySheetPDF(elementId, `${filename}.pdf`);
@@ -249,6 +291,24 @@ export default function App() {
     } finally {
       setIsDownloadingPDF(false);
       setIsDownloadingImage(false);
+    }
+  };
+
+  const handleDownloadCSV = (target: 'all' | 'leaders' | 'trainers' = salaryPreviewFilter) => {
+    try {
+      const cleanPeriod = metadata.periodMonth.replace(/\s+/g, '_');
+      const filename = `Unity_Earning_Salary_Sheet_${target.toUpperCase()}_${cleanPeriod}.csv`;
+      downloadSalarySheetCSV(teamLeaders, teamTrainers, target, metadata.periodMonth, filename);
+      const label =
+        target === 'leaders'
+          ? 'টিম লিডার'
+          : target === 'trainers'
+          ? 'টিম ট্রেইনার'
+          : 'উভয় একসাথে';
+      showToast(`${label} স্যালারি শিট CSV ফরম্যাটে ডাউনলোড হয়েছে!`);
+    } catch (err) {
+      console.error('CSV Export Error:', err);
+      showToast('CSV ডাউনলোডে সমস্যা হয়েছে।');
     }
   };
 
@@ -339,92 +399,89 @@ export default function App() {
     showToast('All cleared! Ready for new payroll data.');
   };
 
-  // Section totals for quick stats - Filter out zero balance as requested for Salary Sheet context
-  const activeLeadersForStats = teamLeaders.filter(emp => getEmployeeBalance(emp, RATE_TEAM_LEADER) > 0);
-  const activeTrainersForStats = teamTrainers.filter(emp => getEmployeeBalance(emp, RATE_TEAM_TRAINER) > 0);
-  
+  // Active section counts & totals (0-balance records excluded from Salary Sheet & KPI summary)
+  const activeLeadersForStats = teamLeaders.filter(
+    (emp) => getEmployeeBalance(emp, RATE_TEAM_LEADER) > 0
+  );
+  const activeTrainersForStats = teamTrainers.filter(
+    (emp) => getEmployeeBalance(emp, RATE_TEAM_TRAINER) > 0
+  );
+
   const leaderTotals = calculateSectionTotals(activeLeadersForStats, RATE_TEAM_LEADER, 'leader');
   const trainerTotals = calculateSectionTotals(activeTrainersForStats, RATE_TEAM_TRAINER, 'trainer');
 
+  const activePreviewScale =
+    previewZoomMode === 'fit' ? fitScale : manualPreviewScale / 100;
+
   return (
-    <div className="min-h-screen bg-slate-100/90 text-slate-800 flex flex-col font-sans">
-      {/* Top Navbar */}
+    <div className="min-h-screen bg-[#F6F8FA] text-slate-900 flex flex-col font-sans pb-20 md:pb-8">
+      {/* Top 3-Zone Navigation & Unified Download Menu */}
       <Navbar
         viewMode={viewMode}
         onViewModeChange={setViewMode}
         onDownloadPDF={handleDownloadPDF}
         onDownloadImage={handleDownloadImage}
         onDownloadSalarySheet={handleDownloadSalarySheet}
+        onDownloadCSV={handleDownloadCSV}
+        salarySheetStyle={salarySheetStyle}
+        onSalarySheetStyleChange={setSalarySheetStyle}
         onPrint={handlePrint}
         onOpenSettings={() => setIsSettingsOpen(true)}
-        onAllClear={() => setIsAllClearOpen(true)}
+        leaderCount={activeLeadersForStats.length}
+        trainerCount={activeTrainersForStats.length}
         isDownloadingPDF={isDownloadingPDF}
         isDownloadingImage={isDownloadingImage}
       />
 
-      {/* Main Container */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 py-6">
-        {/* Top Control & Notification Banner */}
-        <div className="mb-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 no-print bg-white p-4 rounded-xl border border-slate-300 shadow-2xs">
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-xl sm:text-2xl font-black tracking-tight uppercase text-slate-950">
-                UNITY EARNING <span className="text-blue-700">E-LEARNING</span> <span className="text-emerald-700">PLATFORM</span>
-              </h2>
-            </div>
-            <div className="flex items-center gap-2 text-xs text-slate-500 mt-1 flex-wrap">
-              <span className="font-bold text-slate-800">{metadata.documentTitle}</span>
-              <span>•</span>
-              <span className="font-semibold text-slate-700">Period: {metadata.periodMonth}</span>
-              <span>•</span>
-              <span className="text-emerald-700 font-bold">Admin: {metadata.adminName}</span>
-            </div>
+      {/* Main Content Workspace */}
+      <main className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-5 pb-6 space-y-5">
+        {/* Clean Formal Sub-Header Strip (Unboxed metadata + Tidy Secondary Actions) */}
+        <section className="no-print flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200">
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-950 truncate">
+              {metadata.companyName}
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className="font-semibold text-slate-700">{metadata.documentTitle}</span>
+              <span aria-hidden="true">·</span>
+              <span>{metadata.periodMonth}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-medium text-[#0F2942]">Admin: {metadata.adminName}</span>
+            </p>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            {/* RANKING SECTION BUTTON */}
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
             <button
-              onClick={() => setViewMode(viewMode === 'ranking' ? 'preview' : 'ranking')}
-              className={`cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black transition-all shadow-2xs ${
-                viewMode === 'ranking'
-                  ? 'bg-amber-500 text-slate-950 border border-amber-600'
-                  : 'bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300'
-              }`}
-              title="Go to Leaderboard & Ranking Section"
-            >
-              <Trophy className="w-3.5 h-3.5 text-amber-600 fill-current" />
-              <span>🏆 {viewMode === 'ranking' ? 'ডকুমেন্ট ভিউ' : 'র‍্যাঙ্কিং সেকশন'}</span>
-            </button>
-
-            {/* ALL CLEAR BUTTON */}
-            <button
-              onClick={() => setIsAllClearOpen(true)}
-              className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-black text-rose-700 hover:text-white bg-rose-50 hover:bg-rose-600 border border-rose-300 hover:border-rose-600 shadow-2xs transition-all"
-              title="Clear all data to enter new salary records"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>ALL CLEAR (সব মুছুন)</span>
-            </button>
-
-            <button
-              onClick={() => setIsRulesOpen(true)}
-              className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-300 shadow-2xs transition-colors"
-            >
-              <Info className="w-3.5 h-3.5 text-blue-600" />
-              <span>Calculation Rules</span>
-            </button>
-
-            <button
+              type="button"
               onClick={() => setIsSettingsOpen(true)}
-              className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-900 bg-white hover:bg-slate-50 border border-slate-300 shadow-2xs transition-colors"
+              className="cursor-pointer inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-lg text-xs font-semibold text-slate-700 hover:text-slate-950 bg-white hover:bg-slate-50 border border-slate-200 transition-colors whitespace-nowrap"
             >
-              <Settings className="w-3.5 h-3.5" />
+              <Settings className="w-3.5 h-3.5 text-slate-500" />
               <span>Edit Info</span>
             </button>
-          </div>
-        </div>
 
-        {/* Live Executive KPI Stats */}
+            <button
+              type="button"
+              onClick={() => setIsRulesOpen(true)}
+              className="cursor-pointer inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-lg text-xs font-semibold text-slate-700 hover:text-slate-950 bg-white hover:bg-slate-50 border border-slate-200 transition-colors whitespace-nowrap"
+            >
+              <Info className="w-3.5 h-3.5 text-[#0F2942]" />
+              <span>Rules</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsAllClearOpen(true)}
+              className="cursor-pointer inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-lg text-xs font-semibold text-rose-700 hover:text-white bg-white hover:bg-rose-600 border border-rose-200 hover:border-rose-600 transition-colors whitespace-nowrap"
+              title="Clear all rows to enter fresh payroll data"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>All Clear</span>
+            </button>
+          </div>
+        </section>
+
+        {/* Executive Ledger Strip */}
         <StatsOverview
           leaderTotals={leaderTotals}
           trainerTotals={trainerTotals}
@@ -432,249 +489,296 @@ export default function App() {
           trainerCount={activeTrainersForStats.length}
         />
 
-        {/* View Layouts */}
+        {/* 1. DOCUMENT PREVIEW MODE */}
         {viewMode === 'preview' && (
           <div className="space-y-4">
-            {/* Filter & Export Bar for Preview */}
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between bg-white px-4 py-3 rounded-xl border border-slate-200 shadow-2xs no-print gap-3 text-xs">
-              {/* Separate & Combined Filter Buttons */}
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-extrabold text-slate-800 flex items-center gap-1.5">
-                  <FileText className="w-4 h-4 text-blue-600" />
-                  <span>স্যালারি শিট প্রদর্শন:</span>
-                </span>
-                <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs font-bold">
-                  <button
-                    onClick={() => setSalaryPreviewFilter('all')}
-                    className={`cursor-pointer px-3 py-1.5 rounded-md transition-all flex items-center gap-1.5 ${
-                      salaryPreviewFilter === 'all'
-                        ? 'bg-blue-600 text-white shadow-xs font-black'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <Users className="w-3.5 h-3.5" />
-                    <span>উভয় একসাথে ({activeLeadersForStats.length + activeTrainersForStats.length})</span>
-                  </button>
-                  <button
-                    onClick={() => setSalaryPreviewFilter('leaders')}
-                    className={`cursor-pointer px-3 py-1.5 rounded-md transition-all flex items-center gap-1.5 ${
-                      salaryPreviewFilter === 'leaders'
-                        ? 'bg-blue-600 text-white shadow-xs font-black'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <Crown className="w-3.5 h-3.5 text-amber-500" />
-                    <span>শুধু টিম লিডার ({activeLeadersForStats.length})</span>
-                  </button>
-                  <button
-                    onClick={() => setSalaryPreviewFilter('trainers')}
-                    className={`cursor-pointer px-3 py-1.5 rounded-md transition-all flex items-center gap-1.5 ${
-                      salaryPreviewFilter === 'trainers'
-                        ? 'bg-blue-600 text-white shadow-xs font-black'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <Award className="w-3.5 h-3.5 text-emerald-500" />
-                    <span>শুধু টিম ট্রেইনার ({activeTrainersForStats.length})</span>
-                  </button>
-                </div>
+            {/* Organized Preview Toolbar: Section Filter + Quick Export + Fit/Zoom */}
+            <div className="bg-white border border-slate-200 rounded-xl p-3 sm:px-4 no-print flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              {/* Role Filter Switcher (Both / Leaders Only / Trainers Only) */}
+              <div className="grid grid-cols-3 sm:inline-flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200 gap-1 text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setSalaryPreviewFilter('all')}
+                  className={`cursor-pointer min-h-[38px] px-2.5 sm:px-3.5 py-1.5 rounded-md transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                    salaryPreviewFilter === 'all'
+                      ? 'bg-[#0F2942] text-white'
+                      : 'text-slate-600 hover:text-slate-950'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    উভয় ({activeLeadersForStats.length + activeTrainersForStats.length})
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSalaryPreviewFilter('leaders')}
+                  className={`cursor-pointer min-h-[38px] px-2.5 sm:px-3.5 py-1.5 rounded-md transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                    salaryPreviewFilter === 'leaders'
+                      ? 'bg-[#0F2942] text-white'
+                      : 'text-slate-600 hover:text-slate-950'
+                  }`}
+                >
+                  <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">লিডার ({activeLeadersForStats.length})</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSalaryPreviewFilter('trainers')}
+                  className={`cursor-pointer min-h-[38px] px-2.5 sm:px-3.5 py-1.5 rounded-md transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap ${
+                    salaryPreviewFilter === 'trainers'
+                      ? 'bg-[#14532D] text-white'
+                      : 'text-slate-600 hover:text-slate-950'
+                  }`}
+                >
+                  <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">ট্রেইনার ({activeTrainersForStats.length})</span>
+                </button>
               </div>
 
-              {/* Action Buttons & Zoom Controls */}
-              <div className="flex items-center gap-2 flex-wrap justify-between lg:justify-end">
-                {/* Direct Download for Current View */}
-                <div className="flex items-center gap-1.5">
+              {/* Quick Format Style + Export + Zoom + Switch to Editor */}
+              <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2">
+                {/* Design Style Toggle: Official vs Compact */}
+                <div className="inline-flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200 text-xs font-semibold">
                   <button
-                    onClick={() => handleDownloadSalarySheet(salaryPreviewFilter, 'pdf')}
+                    type="button"
+                    onClick={() => setSalarySheetStyle('official')}
+                    className={`cursor-pointer px-2.5 min-h-[34px] rounded-md transition-colors whitespace-nowrap ${
+                      salarySheetStyle === 'official'
+                        ? 'bg-[#0F2942] text-white'
+                        : 'text-slate-600 hover:text-slate-950'
+                    }`}
+                  >
+                    Official
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSalarySheetStyle('compact')}
+                    className={`cursor-pointer px-2.5 min-h-[34px] rounded-md transition-colors whitespace-nowrap ${
+                      salarySheetStyle === 'compact'
+                        ? 'bg-[#33475B] text-white'
+                        : 'text-slate-600 hover:text-slate-950'
+                    }`}
+                  >
+                    Compact
+                  </button>
+                </div>
+
+                {/* Active Filter Direct Downloads */}
+                <div className="flex items-center gap-1.5 flex-1 sm:flex-initial">
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadSalarySheet(salaryPreviewFilter, 'pdf', salarySheetStyle)}
                     disabled={isDownloadingPDF}
-                    className="cursor-pointer inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white shadow-2xs transition-colors disabled:opacity-60"
-                    title="Download active view as PDF"
+                    className="cursor-pointer flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-lg text-xs font-semibold bg-[#0F2942] hover:bg-[#173A5C] text-white transition-colors disabled:opacity-60 whitespace-nowrap"
                   >
                     <FileText className="w-3.5 h-3.5" />
                     <span>
                       {isDownloadingPDF
-                        ? '...'
+                        ? 'তৈরি হচ্ছে...'
                         : `PDF (${
                             salaryPreviewFilter === 'leaders'
-                              ? 'টিম লিডার'
+                              ? 'লিডার'
                               : salaryPreviewFilter === 'trainers'
-                              ? 'টিম ট্রেইনার'
+                              ? 'ট্রেইনার'
                               : 'উভয়'
                           })`}
                     </span>
                   </button>
 
                   <button
-                    onClick={() => handleDownloadSalarySheet(salaryPreviewFilter, 'image')}
+                    type="button"
+                    onClick={() => handleDownloadSalarySheet(salaryPreviewFilter, 'image', salarySheetStyle)}
                     disabled={isDownloadingImage}
-                    className="cursor-pointer inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-2xs transition-colors disabled:opacity-60"
-                    title="Download active view as PNG image"
+                    className="cursor-pointer flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-3 min-h-[38px] rounded-lg text-xs font-semibold bg-[#14532D] hover:bg-[#166534] text-white transition-colors disabled:opacity-60 whitespace-nowrap"
                   >
                     <ImageIcon className="w-3.5 h-3.5" />
                     <span>
                       {isDownloadingImage
-                        ? '...'
+                        ? 'তৈরি হচ্ছে...'
                         : `ইমেজ (${
                             salaryPreviewFilter === 'leaders'
-                              ? 'টিম লিডার'
+                              ? 'লিডার'
                               : salaryPreviewFilter === 'trainers'
-                              ? 'টিম ট্রেইনার'
+                              ? 'ট্রেইনার'
                               : 'উভয়'
                           })`}
                     </span>
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadCSV(salaryPreviewFilter)}
+                    className="cursor-pointer inline-flex items-center justify-center gap-1 px-2.5 min-h-[38px] rounded-lg text-xs font-semibold bg-white hover:bg-slate-50 text-[#33475B] border border-slate-200 transition-colors whitespace-nowrap"
+                    title="Download CSV Spreadsheet"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    <span>CSV</span>
+                  </button>
                 </div>
 
-                {/* Zoom Controls */}
-                <div className="flex items-center bg-slate-100 rounded-md p-0.5 border border-slate-200">
+                {/* Fit / Zoom Controls */}
+                <div className="hidden sm:inline-flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200 text-xs">
                   <button
-                    onClick={() => setPreviewScale(Math.max(60, previewScale - 10))}
-                    className="cursor-pointer px-2 py-1 text-slate-600 hover:text-slate-900 font-bold"
+                    type="button"
+                    onClick={() => setPreviewZoomMode('fit')}
+                    className={`cursor-pointer px-2.5 py-1.5 rounded-md font-semibold transition-colors ${
+                      previewZoomMode === 'fit'
+                        ? 'bg-white text-[#0F2942] shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                    title="Auto-fit document width to screen"
+                  >
+                    Fit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPreviewZoomMode('manual');
+                      setManualPreviewScale(Math.max(50, Math.round(activePreviewScale * 100) - 10));
+                    }}
+                    className="cursor-pointer px-2 py-1.5 text-slate-600 hover:text-slate-950 font-bold"
                     title="Zoom Out"
                   >
                     -
                   </button>
-                  <span className="px-1.5 text-[11px] font-semibold text-slate-700 min-w-[40px] text-center">
-                    {previewScale}%
+                  <span className="px-1.5 text-[11px] font-mono font-semibold text-slate-700 min-w-[42px] text-center tabular-nums">
+                    {Math.round(activePreviewScale * 100)}%
                   </span>
                   <button
-                    onClick={() => setPreviewScale(Math.min(130, previewScale + 10))}
-                    className="cursor-pointer px-2 py-1 text-slate-600 hover:text-slate-900 font-bold"
+                    type="button"
+                    onClick={() => {
+                      setPreviewZoomMode('manual');
+                      setManualPreviewScale(Math.min(125, Math.round(activePreviewScale * 100) + 10));
+                    }}
+                    className="cursor-pointer px-2 py-1.5 text-slate-600 hover:text-slate-950 font-bold"
                     title="Zoom In"
                   >
                     +
                   </button>
-                  <button
-                    onClick={() => setPreviewScale(100)}
-                    className="cursor-pointer px-1.5 py-1 text-[10px] text-slate-500 hover:text-slate-800 border-l border-slate-200"
-                    title="Reset Zoom"
-                  >
-                    100%
-                  </button>
                 </div>
 
-                {/* Edit Button */}
                 <button
+                  type="button"
                   onClick={() => setViewMode('editor')}
-                  className="cursor-pointer inline-flex items-center gap-1 font-bold text-blue-600 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-md border border-blue-200 transition-colors"
+                  className="cursor-pointer inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-lg text-xs font-semibold text-[#0F2942] hover:bg-slate-100 bg-white border border-slate-200 transition-colors whitespace-nowrap"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
-                  <span>Admin Editor</span>
+                  <span>Edit Data</span>
                 </button>
               </div>
             </div>
 
-            {/* Official Salary Document Layout */}
-            <div className="overflow-x-auto no-scrollbar pb-8 flex justify-center print:hidden">
+            {/* Responsive Auto-Fitted Official Salary Document Frame */}
+            <div ref={previewContainerRef} className="w-full overflow-x-auto no-scrollbar print:hidden">
               <div
+                className="mx-auto"
                 style={{
-                  transform: previewScale !== 100 ? `scale(${previewScale / 100})` : 'none',
-                  transformOrigin: 'top center',
-                  transition: 'transform 0.15s ease-out',
+                  width: `${Math.round(1080 * activePreviewScale)}px`,
+                  height: `${Math.round(docNaturalHeight * activePreviewScale)}px`,
                 }}
               >
-                <OfficialSalaryDocument
-                  teamLeaders={teamLeaders}
-                  teamTrainers={teamTrainers}
-                  sectionFilter={salaryPreviewFilter}
-                  companyName={metadata.companyName}
-                  documentTitle={
-                    salaryPreviewFilter === 'leaders'
-                      ? 'SALARY SHEET — TEAM LEADERS'
-                      : salaryPreviewFilter === 'trainers'
-                      ? 'SALARY SHEET — TEAM TRAINERS'
-                      : metadata.documentTitle
-                  }
-                  periodMonth={metadata.periodMonth}
-                  adminName={metadata.adminName}
-                  adminRole={metadata.adminRole}
-                  generatedDate={currentDateTime.date}
-                  generatedTime={currentDateTime.time}
-                />
+                <div
+                  ref={docMeasureRef}
+                  style={{
+                    width: '1080px',
+                    transform:
+                      activePreviewScale !== 1 ? `scale(${activePreviewScale})` : 'none',
+                    transformOrigin: 'top left',
+                    transition: 'transform 0.12s ease-out',
+                  }}
+                >
+                  <OfficialSalaryDocument
+                    teamLeaders={teamLeaders}
+                    teamTrainers={teamTrainers}
+                    sectionFilter={salaryPreviewFilter}
+                    variant={salarySheetStyle}
+                    companyName={metadata.companyName}
+                    documentTitle={
+                      salaryPreviewFilter === 'leaders'
+                        ? 'SALARY SHEET — TEAM LEADERS'
+                        : salaryPreviewFilter === 'trainers'
+                        ? 'SALARY SHEET — TEAM TRAINERS'
+                        : metadata.documentTitle
+                    }
+                    periodMonth={metadata.periodMonth}
+                    adminName={metadata.adminName}
+                    adminRole={metadata.adminRole}
+                    generatedDate={currentDateTime.date}
+                    generatedTime={currentDateTime.time}
+                  />
+                </div>
               </div>
             </div>
           </div>
         )}
 
+        {/* 2. EDITOR MODE */}
         {viewMode === 'editor' && (
-          <div className="space-y-6">
-            {/* Top Zoom & Editor Bar */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between bg-white px-4 py-3 rounded-lg border border-slate-200 shadow-2xs gap-3 text-xs">
-              <div className="flex items-center gap-2.5 text-slate-700">
-                <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
+          <div className="space-y-5">
+            {/* Editor Action Bar */}
+            <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-[#0F2942] text-white flex items-center justify-center shrink-0">
                   <Edit3 className="w-4 h-4" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="font-extrabold text-slate-900 text-sm">Admin Live Spreadsheet Editor</span>
-                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-mono">
-                      Scale: {editorScale}%
+                    <span className="font-bold text-slate-950 text-sm">
+                      Payroll Data & Portal Paste Editor
+                    </span>
+                    <span className="hidden md:inline text-[11px] font-mono font-semibold text-slate-500">
+                      ({editorScale}%)
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500">
-                    স্ক্রিন বড় বা চওড়া মনে হলে জুম আউট (-) করে পুরো টেবিল স্ক্রিনে একসাথে দেখুন
+                    পোর্টাল ডাটা পেস্ট করুন অথবা প্রতিটি কর্মীর কনভার্ট, টার্গেট ও বোনাস এডিট করুন
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center gap-2 flex-wrap justify-between sm:justify-end">
-                {/* Zoom Controller */}
-                <div className="flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200 shadow-2xs">
-                  <button
-                    type="button"
-                    onClick={() => setEditorScale((prev) => Math.max(50, prev - 5))}
-                    className="cursor-pointer px-2.5 py-1 text-slate-700 hover:text-slate-950 hover:bg-slate-200 rounded font-black text-sm transition-colors flex items-center justify-center"
-                    title="Zoom Out (স্ক্রিন অনুযায়ী ছোট করুন)"
-                  >
-                    <ZoomOut className="w-3.5 h-3.5" />
-                  </button>
-                  <span className="px-2 text-xs font-black text-slate-800 min-w-[44px] text-center font-mono">
-                    {editorScale}%
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setEditorScale((prev) => Math.min(130, prev + 5))}
-                    className="cursor-pointer px-2.5 py-1 text-slate-700 hover:text-slate-950 hover:bg-slate-200 rounded font-black text-sm transition-colors flex items-center justify-center"
-                    title="Zoom In (বড় করুন)"
-                  >
-                    <ZoomIn className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                {/* Desktop Table Zoom Controller (hidden on mobile where cards render natively at 100%) */}
+                <div className="hidden md:flex items-center gap-1.5">
+                  <div className="flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200">
+                    <button
+                      type="button"
+                      onClick={() => setEditorScale((prev) => Math.max(60, prev - 5))}
+                      className="cursor-pointer px-2 py-1.5 text-slate-700 hover:text-slate-950 rounded"
+                      title="Zoom Out"
+                    >
+                      <ZoomOut className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="px-2 text-xs font-mono font-semibold text-slate-800 min-w-[44px] text-center tabular-nums">
+                      {editorScale}%
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setEditorScale((prev) => Math.min(120, prev + 5))}
+                      className="cursor-pointer px-2 py-1.5 text-slate-700 hover:text-slate-950 rounded"
+                      title="Zoom In"
+                    >
+                      <ZoomIn className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
 
-                {/* Preset Chips */}
-                <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
                   <button
                     type="button"
                     onClick={handleFitEditorToScreen}
-                    className="cursor-pointer px-2.5 py-1 rounded font-bold text-blue-700 hover:bg-blue-200/70 transition-colors flex items-center gap-1 shadow-2xs bg-white/70"
-                    title="স্বয়ংক্রিয়ভাবে স্ক্রিনের সাইজ অনুযায়ী ফিট করুন"
+                    className="cursor-pointer px-2.5 min-h-[34px] rounded-lg font-semibold text-[#0F2942] bg-white hover:bg-slate-50 border border-slate-200 flex items-center gap-1"
                   >
                     <Maximize2 className="w-3 h-3" />
-                    <span>Fit Screen</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditorScale(75)}
-                    className={`cursor-pointer px-2 py-1 rounded font-bold transition-colors ${
-                      editorScale === 75 ? 'bg-blue-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200'
-                    }`}
-                  >
-                    75%
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditorScale(85)}
-                    className={`cursor-pointer px-2 py-1 rounded font-bold transition-colors ${
-                      editorScale === 85 ? 'bg-blue-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200'
-                    }`}
-                  >
-                    85%
+                    <span>Fit</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setEditorScale(100)}
-                    className={`cursor-pointer px-2 py-1 rounded font-bold transition-colors ${
-                      editorScale === 100 ? 'bg-slate-800 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200'
+                    className={`cursor-pointer px-2.5 min-h-[34px] rounded-lg font-semibold border transition-colors ${
+                      editorScale === 100
+                        ? 'bg-[#0F2942] text-white border-[#0F2942]'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                     }`}
                   >
                     100%
@@ -684,39 +788,39 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setViewMode('preview')}
-                  className="cursor-pointer inline-flex items-center gap-1.5 font-bold text-xs text-white bg-slate-900 hover:bg-slate-800 px-3.5 py-1.5 rounded-lg shadow-2xs transition-colors shrink-0"
+                  className="cursor-pointer inline-flex items-center gap-1.5 font-semibold text-xs text-white bg-[#0F2942] hover:bg-[#173A5C] px-4 min-h-[38px] rounded-lg transition-colors shrink-0"
                 >
                   <Eye className="w-3.5 h-3.5" />
-                  <span>View Document</span>
+                  <span>View Salary Sheet</span>
                 </button>
               </div>
             </div>
 
-            {/* Scaled Editor Container */}
-            <div className="overflow-x-auto no-scrollbar pb-6">
-              <div
-                style={{
-                  transform: editorScale !== 100 ? `scale(${editorScale / 100})` : 'none',
-                  transformOrigin: 'top left',
-                  width: editorScale !== 100 ? `${10000 / editorScale}%` : '100%',
-                  transition: 'transform 0.15s ease-out',
-                }}
-                className="space-y-6"
-              >
-                {/* Smart Raw Data Importer with Dual Paste Boxes */}
-                <RawDataImportSection
-                  onImportTeamLeaders={handleImportTeamLeaders}
-                  onImportTeamTrainers={handleImportTeamTrainers}
-                />
+            {/* Editor Content: Raw Importer + Mobile Cards / Desktop Tables */}
+            <div className="space-y-6">
+              <RawDataImportSection
+                onImportTeamLeaders={handleImportTeamLeaders}
+                onImportTeamTrainers={handleImportTeamTrainers}
+              />
 
-                {/* 1. Team Leader Table Editor */}
+              <div
+                className="space-y-6 md:origin-top-left"
+                style={
+                  editorScale !== 100 && typeof window !== 'undefined' && window.innerWidth >= 768
+                    ? {
+                        transform: `scale(${editorScale / 100})`,
+                        width: `${10000 / editorScale}%`,
+                        transition: 'transform 0.15s ease-out',
+                      }
+                    : undefined
+                }
+              >
                 <AdminTableEditor
                   role="leader"
                   employees={teamLeaders}
                   onUpdateEmployees={setTeamLeaders}
                 />
 
-                {/* 2. Team Trainer Table Editor */}
                 <AdminTableEditor
                   role="trainer"
                   employees={teamTrainers}
@@ -727,39 +831,30 @@ export default function App() {
           </div>
         )}
 
+        {/* 3. SPLIT VIEW (Desktop) */}
         {viewMode === 'both' && (
-          <div className="space-y-10">
-            <div>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-blue-600"></span>
-                  <h3 className="font-black text-sm uppercase tracking-wider text-slate-700">
-                    Step 1: Admin Data Entry & Calculations
-                  </h3>
-                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 font-mono">
-                    {editorScale}%
-                  </span>
-                </div>
-
-                {/* Quick Zoom for Step 1 in Both View */}
-                <div className="flex items-center gap-1.5">
-                  <div className="flex items-center bg-slate-100 rounded-md p-0.5 border border-slate-200">
+          <div className="space-y-8">
+            <div className="space-y-5">
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-sm uppercase tracking-wider text-slate-700">
+                  Step 1: Admin Data Entry
+                </h3>
+                <div className="hidden md:flex items-center gap-1.5">
+                  <div className="flex items-center bg-white rounded-lg p-0.5 border border-slate-200">
                     <button
                       type="button"
-                      onClick={() => setEditorScale((prev) => Math.max(50, prev - 5))}
+                      onClick={() => setEditorScale((prev) => Math.max(60, prev - 5))}
                       className="cursor-pointer px-2 py-1 text-slate-600 hover:text-slate-900 font-bold text-xs"
-                      title="Zoom Out"
                     >
                       -
                     </button>
-                    <span className="px-1.5 text-xs font-bold text-slate-800 font-mono">
+                    <span className="px-1.5 text-xs font-mono font-semibold text-slate-800">
                       {editorScale}%
                     </span>
                     <button
                       type="button"
-                      onClick={() => setEditorScale((prev) => Math.min(130, prev + 5))}
+                      onClick={() => setEditorScale((prev) => Math.min(120, prev + 5))}
                       className="cursor-pointer px-2 py-1 text-slate-600 hover:text-slate-900 font-bold text-xs"
-                      title="Zoom In"
                     >
                       +
                     </button>
@@ -767,71 +862,61 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleFitEditorToScreen}
-                    className="cursor-pointer px-2 py-1 bg-white border border-slate-200 rounded text-xs font-bold text-blue-700 hover:bg-blue-50"
+                    className="cursor-pointer px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-[#0F2942] hover:bg-slate-50"
                   >
-                    Fit Screen
+                    Fit
                   </button>
                 </div>
               </div>
 
-              <div className="overflow-x-auto no-scrollbar pb-4">
-                <div
-                  style={{
-                    transform: editorScale !== 100 ? `scale(${editorScale / 100})` : 'none',
-                    transformOrigin: 'top left',
-                    width: editorScale !== 100 ? `${10000 / editorScale}%` : '100%',
-                    transition: 'transform 0.15s ease-out',
-                  }}
-                  className="space-y-6"
-                >
-                  <RawDataImportSection
-                    onImportTeamLeaders={handleImportTeamLeaders}
-                    onImportTeamTrainers={handleImportTeamTrainers}
-                  />
-                  <AdminTableEditor
-                    role="leader"
-                    employees={teamLeaders}
-                    onUpdateEmployees={setTeamLeaders}
-                  />
-                  <AdminTableEditor
-                    role="trainer"
-                    employees={teamTrainers}
-                    onUpdateEmployees={setTeamTrainers}
-                  />
-                </div>
-              </div>
+              <RawDataImportSection
+                onImportTeamLeaders={handleImportTeamLeaders}
+                onImportTeamTrainers={handleImportTeamTrainers}
+              />
+
+              <AdminTableEditor
+                role="leader"
+                employees={teamLeaders}
+                onUpdateEmployees={setTeamLeaders}
+              />
+              <AdminTableEditor
+                role="trainer"
+                employees={teamTrainers}
+                onUpdateEmployees={setTeamTrainers}
+              />
             </div>
 
-            <div className="pt-6 border-t-2 border-slate-300">
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-600"></span>
-                  <h3 className="font-black text-sm uppercase tracking-wider text-slate-700">
-                    Step 2: Real-time Official Document Preview
-                  </h3>
-                </div>
+            <div className="pt-6 border-t border-slate-200">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                <h3 className="font-bold text-sm uppercase tracking-wider text-slate-700">
+                  Step 2: Official Document Preview
+                </h3>
                 <div className="flex gap-2">
                   <button
-                    onClick={handleDownloadPDF}
+                    type="button"
+                    onClick={() => handleDownloadSalarySheet('all', 'pdf')}
                     disabled={isDownloadingPDF}
-                    className="cursor-pointer px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded text-xs font-bold"
+                    className="cursor-pointer px-3.5 py-2 bg-[#0F2942] hover:bg-[#173A5C] text-white rounded-lg text-xs font-semibold"
                   >
                     Download PDF
                   </button>
                   <button
-                    onClick={handleDownloadImage}
+                    type="button"
+                    onClick={() => handleDownloadSalarySheet('all', 'image')}
                     disabled={isDownloadingImage}
-                    className="cursor-pointer px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-xs font-bold"
+                    className="cursor-pointer px-3.5 py-2 bg-[#14532D] hover:bg-[#166534] text-white rounded-lg text-xs font-semibold"
                   >
                     Download Image
                   </button>
                 </div>
               </div>
 
-              <div className="overflow-x-auto no-scrollbar pb-8 print:hidden">
+              <div className="overflow-x-auto no-scrollbar pb-4 print:hidden">
                 <OfficialSalaryDocument
                   teamLeaders={teamLeaders}
                   teamTrainers={teamTrainers}
+                  sectionFilter={salaryPreviewFilter}
+                  variant={salarySheetStyle}
                   companyName={metadata.companyName}
                   documentTitle={metadata.documentTitle}
                   periodMonth={metadata.periodMonth}
@@ -845,17 +930,20 @@ export default function App() {
           </div>
         )}
 
+        {/* 4. RANKING MODE */}
         {viewMode === 'ranking' && (
           <RankingSection
             teamLeaders={teamLeaders}
             teamTrainers={teamTrainers}
             metadata={metadata}
             currentDateTime={currentDateTime}
+            rankingStyle={salarySheetStyle}
+            onRankingStyleChange={setSalarySheetStyle}
           />
         )}
       </main>
 
-      {/* Pristine Document Container for High-Res PDF/Image Export (Combined, Leaders Only, Trainers Only) */}
+      {/* Pristine Off-Screen Document Containers for High-Res PDF/Image Export */}
       <div
         id="official-export-wrapper"
         className="pointer-events-none print:static print:z-auto print:pointer-events-auto"
@@ -869,7 +957,6 @@ export default function App() {
         }}
         aria-hidden="true"
       >
-        {/* 1. All Together (Combined) */}
         <OfficialSalaryDocument
           id="salary-sheet-document-export-all"
           sectionFilter="all"
@@ -884,7 +971,6 @@ export default function App() {
           generatedTime={currentDateTime.time}
         />
 
-        {/* 2. Team Leaders Only */}
         <OfficialSalaryDocument
           id="salary-sheet-document-export-leaders"
           sectionFilter="leaders"
@@ -899,7 +985,6 @@ export default function App() {
           generatedTime={currentDateTime.time}
         />
 
-        {/* 3. Team Trainers Only */}
         <OfficialSalaryDocument
           id="salary-sheet-document-export-trainers"
           sectionFilter="trainers"
@@ -914,10 +999,10 @@ export default function App() {
           generatedTime={currentDateTime.time}
         />
 
-        {/* 4. Active view alias for default calls */}
         <OfficialSalaryDocument
           id="salary-sheet-document-export"
           sectionFilter={salaryPreviewFilter}
+          variant={salarySheetStyle}
           teamLeaders={teamLeaders}
           teamTrainers={teamTrainers}
           companyName={metadata.companyName}
@@ -934,11 +1019,57 @@ export default function App() {
           generatedDate={currentDateTime.date}
           generatedTime={currentDateTime.time}
         />
+
+        {/* Compact Screenshot-Style Off-Screen Export Containers */}
+        <OfficialSalaryDocument
+          id="salary-sheet-document-export-compact-all"
+          sectionFilter="all"
+          variant="compact"
+          teamLeaders={teamLeaders}
+          teamTrainers={teamTrainers}
+          companyName={metadata.companyName}
+          documentTitle={metadata.documentTitle}
+          periodMonth={metadata.periodMonth}
+          adminName={metadata.adminName}
+          adminRole={metadata.adminRole}
+          generatedDate={currentDateTime.date}
+          generatedTime={currentDateTime.time}
+        />
+
+        <OfficialSalaryDocument
+          id="salary-sheet-document-export-compact-leaders"
+          sectionFilter="leaders"
+          variant="compact"
+          teamLeaders={teamLeaders}
+          teamTrainers={teamTrainers}
+          companyName={metadata.companyName}
+          documentTitle="SALARY SHEET — TEAM LEADERS"
+          periodMonth={metadata.periodMonth}
+          adminName={metadata.adminName}
+          adminRole={metadata.adminRole}
+          generatedDate={currentDateTime.date}
+          generatedTime={currentDateTime.time}
+        />
+
+        <OfficialSalaryDocument
+          id="salary-sheet-document-export-compact-trainers"
+          sectionFilter="trainers"
+          variant="compact"
+          teamLeaders={teamLeaders}
+          teamTrainers={teamTrainers}
+          companyName={metadata.companyName}
+          documentTitle="SALARY SHEET — TEAM TRAINERS"
+          periodMonth={metadata.periodMonth}
+          adminName={metadata.adminName}
+          adminRole={metadata.adminRole}
+          generatedDate={currentDateTime.date}
+          generatedTime={currentDateTime.time}
+        />
       </div>
 
       {/* Toast Feedback */}
       {toastMessage && (
-        <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-lg shadow-xl border border-slate-700 text-xs font-bold flex items-center gap-2 animate-in slide-in-from-bottom-3 duration-200">
+        <div className="fixed bottom-20 md:bottom-5 right-4 z-50 bg-[#0F2942] text-white px-4 py-2.5 rounded-lg shadow-lg border border-slate-700 text-xs font-semibold flex items-center gap-2 no-print">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>{toastMessage}</span>
         </div>

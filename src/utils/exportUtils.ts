@@ -2,6 +2,16 @@ import html2canvasPro from 'html2canvas-pro';
 import html2canvasStd from 'html2canvas';
 import { toPng } from 'html-to-image';
 import { jsPDF } from 'jspdf';
+import { Employee } from '../types/salary';
+import {
+  RATE_TEAM_LEADER,
+  RATE_TEAM_TRAINER,
+  getEmployeeBalance,
+  getEmployeeIncentive,
+  getEmployeeTotalAmount,
+  calculateSectionTotals,
+  parseNumber,
+} from './calculations';
 
 /**
  * Resolves an element to export by ID.
@@ -60,19 +70,27 @@ function prepareClonedDoc(clonedDoc: Document) {
   // 2. Normalize target documents and hide scrollbars
   const targetIds = [
     'salary-sheet-document-export',
+    'salary-sheet-document-export-all',
+    'salary-sheet-document-export-leaders',
+    'salary-sheet-document-export-trainers',
+    'salary-sheet-document-export-compact-all',
+    'salary-sheet-document-export-compact-leaders',
+    'salary-sheet-document-export-compact-trainers',
     'salary-sheet-document',
     'ranking-poster-export',
     'ranking-poster-view',
     'ranking-poster-export-leader',
     'ranking-poster-export-trainer',
     'ranking-poster-export-both',
+    'ranking-poster-export-compact-leader',
+    'ranking-poster-export-compact-trainer',
+    'ranking-poster-export-compact-both',
   ];
 
   // Global scrollbar hiding for the clone
   if (clonedDoc.body) {
     clonedDoc.body.style.overflow = 'hidden';
-    clonedDoc.body.style.scrollbarWidth = 'none'; 
-    // msOverflowStyle is handled via the injected style tag below to avoid TS errors
+    clonedDoc.body.style.scrollbarWidth = 'none';
     
     // Inject a style tag to hide scrollbars globally for Webkit
     const style = clonedDoc.createElement('style');
@@ -100,6 +118,11 @@ function prepareClonedDoc(clonedDoc: Document) {
       target.style.transform = 'none';
       target.style.overflow = 'hidden';
       target.style.scrollbarWidth = 'none';
+      if (tId.startsWith('salary-sheet-document')) {
+        target.style.width = '1080px';
+        target.style.minWidth = '1080px';
+        target.style.maxWidth = '1080px';
+      }
       
       // Force all table cells to have visible borders in case of collapse issues
       const tables = target.querySelectorAll('table');
@@ -115,13 +138,13 @@ function prepareClonedDoc(clonedDoc: Document) {
 /**
  * Captures an HTML element into a high-res data URL.
  * Preserves all colors, headers, borders, and typography.
- * Tries html2canvas-pro first, then standard html2canvas, then html-to-image.
  */
 export async function captureElement(
   element: HTMLElement,
   format: 'png' | 'jpeg' = 'png',
   scale: number = 2.5
 ): Promise<{ dataUrl: string; width: number; height: number }> {
+  const targetWidth = element.offsetWidth || 1080;
   const options = {
     scale,
     useCORS: true,
@@ -130,7 +153,8 @@ export async function captureElement(
     backgroundColor: '#ffffff',
     scrollX: 0,
     scrollY: 0,
-    windowWidth: element.offsetWidth || 1080,
+    width: targetWidth,
+    windowWidth: Math.max(1200, targetWidth),
     onclone: (clonedDoc: Document) => {
       prepareClonedDoc(clonedDoc);
     },
@@ -140,6 +164,7 @@ export async function captureElement(
   try {
     const dataUrl = await toPng(element, {
       backgroundColor: '#ffffff',
+      width: targetWidth,
       pixelRatio: scale,
       cacheBust: true,
       skipAutoScale: true,
@@ -334,6 +359,165 @@ export async function downloadRankingPosterPDF(
   pdf.addImage(dataUrl, 'PNG', 0, 0, pdfWidth, pdfHeight, undefined, 'FAST');
   const cleanFilename = filename.endsWith('.pdf') ? filename : `${filename}.pdf`;
   pdf.save(cleanFilename);
+}
+
+/**
+ * Exports filtered & ranked salary sheet data as a clean UTF-8 CSV spreadsheet.
+ */
+export function downloadSalarySheetCSV(
+  teamLeaders: Employee[],
+  teamTrainers: Employee[],
+  target: 'all' | 'leaders' | 'trainers' = 'all',
+  periodMonth: string = 'September 2026',
+  filename: string = 'Unity_Earning_Salary_Sheet.csv'
+): void {
+  const escapeCsv = (val: string | number): string => {
+    const str = String(val ?? '');
+    if (/[",\n\r]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+
+  const sortActive = (list: Employee[], rate: number) =>
+    list
+      .filter((emp) => getEmployeeBalance(emp, rate) > 0 && emp.name && emp.name.trim() !== '')
+      .sort((a, b) => {
+        const convA = parseNumber(a.convert);
+        const convB = parseNumber(b.convert);
+        const balA = getEmployeeBalance(a, rate);
+        const balB = getEmployeeBalance(b, rate);
+        return convB + balB - (convA + balA);
+      });
+
+  const rows: string[][] = [];
+  rows.push(['UNITY EARNING E-LEARNING PLATFORM', `SALARY SHEET (${target.toUpperCase()})`, periodMonth]);
+  rows.push([]);
+
+  if (target === 'all' || target === 'leaders') {
+    const activeLeaders = sortActive(teamLeaders, RATE_TEAM_LEADER);
+    rows.push(['TEAM LEADERS SALARY SHEET', `Rate: ${RATE_TEAM_LEADER} BDT/Convert`, `Active Staff: ${activeLeaders.length}`]);
+    rows.push(['SL', 'Employee Name', 'Convert', 'Balance', 'Target', 'Bonus', 'Incentive', 'Fine', 'Total Amount (BDT)']);
+    activeLeaders.forEach((emp, idx) => {
+      const bal = getEmployeeBalance(emp, RATE_TEAM_LEADER);
+      const inc = getEmployeeIncentive(emp, 'leader');
+      const tot = getEmployeeTotalAmount(emp, RATE_TEAM_LEADER, 'leader');
+      const bonusVal = parseNumber(emp.bonus);
+      const fineVal = parseNumber(emp.fine);
+      rows.push([
+        String(idx + 1),
+        emp.name.toUpperCase(),
+        String(emp.convert === '' ? 0 : emp.convert),
+        String(bal),
+        emp.target === '' ? '-' : String(emp.target),
+        bonusVal > 0 ? String(bonusVal) : 'NO',
+        inc === 0 ? '-' : String(inc),
+        fineVal > 0 ? `-${fineVal}` : '0',
+        String(tot),
+      ]);
+    });
+    rows.push([]);
+  }
+
+  if (target === 'all' || target === 'trainers') {
+    const activeTrainers = sortActive(teamTrainers, RATE_TEAM_TRAINER);
+    const trainerTotals = calculateSectionTotals(activeTrainers, RATE_TEAM_TRAINER, 'trainer');
+    rows.push(['TEAM TRAINERS SALARY SHEET', `Rate: ${RATE_TEAM_TRAINER} BDT/Convert`, `Active Staff: ${activeTrainers.length}`]);
+    rows.push(['SL', 'Employee Name', 'Convert', 'Balance', 'Target', 'Bonus', 'Incentive', 'Fine', 'Total Amount (BDT)']);
+    activeTrainers.forEach((emp, idx) => {
+      const bal = getEmployeeBalance(emp, RATE_TEAM_TRAINER);
+      const inc = getEmployeeIncentive(emp, 'trainer');
+      const tot = getEmployeeTotalAmount(emp, RATE_TEAM_TRAINER, 'trainer');
+      const bonusVal = parseNumber(emp.bonus);
+      const fineVal = parseNumber(emp.fine);
+      rows.push([
+        String(idx + 1),
+        emp.name.toUpperCase(),
+        String(emp.convert === '' ? 0 : emp.convert),
+        String(bal),
+        emp.target === '' ? '-' : String(emp.target),
+        bonusVal > 0 ? String(bonusVal) : 'NO',
+        inc === 0 ? '-' : String(inc),
+        fineVal > 0 ? `-${fineVal}` : '0',
+        String(tot),
+      ]);
+    });
+    if (activeTrainers.length > 0) {
+      rows.push([
+        '',
+        `Team Trainers Subtotal (${activeTrainers.length} Staff)`,
+        String(trainerTotals.totalConvert),
+        String(trainerTotals.totalBalance),
+        '-',
+        String(trainerTotals.totalBonus),
+        String(trainerTotals.totalIncentive),
+        trainerTotals.totalFine > 0 ? `-${trainerTotals.totalFine}` : '0',
+        String(trainerTotals.totalAmount),
+      ]);
+    }
+  }
+
+  const csvContent = '\uFEFF' + rows.map((r) => r.map(escapeCsv).join(',')).join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename.endsWith('.csv') ? filename : `${filename}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Exports ranking leaderboard data as a clean UTF-8 CSV file.
+ */
+export function downloadRankingCSV(
+  leaders: { name: string; convert: number; role?: string }[],
+  trainers: { name: string; convert: number; role?: string }[],
+  targetRole: 'leader' | 'trainer' | 'both' = 'both',
+  periodMonth: string = 'September 2026',
+  filename: string = 'UEP_Ranking.csv'
+): void {
+  const escapeCsv = (val: string | number): string => {
+    const str = String(val ?? '');
+    if (/[",\n\r]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  };
+
+  const rows: string[][] = [];
+  rows.push(['UNITY EARNING E-LEARNING PLATFORM', `RANKING (${targetRole.toUpperCase()})`, periodMonth]);
+  rows.push([]);
+
+  if (targetRole === 'leader' || targetRole === 'both') {
+    rows.push(['TEAM LEADER RANKING', `Total Staff: ${leaders.length}`]);
+    rows.push(['Rank', 'Name', 'Designation', 'Convert']);
+    leaders.forEach((item, idx) => {
+      rows.push([String(idx + 1), item.name.toUpperCase(), 'Team Leader', String(item.convert)]);
+    });
+    rows.push([]);
+  }
+
+  if (targetRole === 'trainer' || targetRole === 'both') {
+    rows.push(['TEAM TRAINER RANKING', `Total Staff: ${trainers.length}`]);
+    rows.push(['Rank', 'Name', 'Designation', 'Convert']);
+    trainers.forEach((item, idx) => {
+      rows.push([String(idx + 1), item.name.toUpperCase(), 'Team Trainer', String(item.convert)]);
+    });
+  }
+
+  const csvContent = '\uFEFF' + rows.map((r) => r.map(escapeCsv).join(',')).join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename.endsWith('.csv') ? filename : `${filename}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 }
 
 /**

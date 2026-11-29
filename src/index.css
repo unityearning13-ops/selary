@@ -1,9 +1,11 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Hind Siliguri", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
 @layer utilities {
-  .font-signature {
-    font-family: 'Great Vibes', 'Dancing Script', cursive;
-  }
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
@@ -14,12 +16,23 @@
     -ms-overflow-style: none;
     scrollbar-width: none;
   }
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
 }
 
-/* Custom scrollbar for modern feel */
+html,
+body {
+  font-family: var(--font-sans);
+  background-color: #f6f8fa;
+  color: #0f172a;
+  overflow-x: hidden;
+}
+
+/* Subtle formal scrollbar for desktop */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -28,7 +41,7 @@
 
 ::-webkit-scrollbar-thumb {
   background: #cbd5e1;
-  border-radius: 4px;
+  border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {

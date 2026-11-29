@@ -6,11 +6,11 @@ import {
   getEmployeeBalance,
   getEmployeeIncentive,
   getEmployeeTotalAmount,
+  calculateSectionTotals,
   formatBDT,
   parseNumber,
 } from '../utils/calculations';
 import { AdminVerification } from './AdminVerification';
-import { Calendar, Hash, CheckCircle2, DollarSign, Award, BookOpen } from 'lucide-react';
 
 interface OfficialSalaryDocumentProps {
   id?: string;
@@ -24,7 +24,10 @@ interface OfficialSalaryDocumentProps {
   generatedDate?: string;
   generatedTime?: string;
   sectionFilter?: 'all' | 'leaders' | 'trainers';
+  variant?: 'official' | 'compact';
 }
+
+const EXCEL_COL_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
 
 export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
   id = 'salary-sheet-document',
@@ -38,8 +41,9 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
   generatedDate,
   generatedTime,
   sectionFilter = 'all',
+  variant = 'official',
 }) => {
-  // 1. Filter and Sort Team Leaders (Strict serial by Convert Descending)
+  // 1. Filter and Sort Team Leaders (Strict serial by Convert + Balance Descending)
   const processedLeaders = React.useMemo(() => {
     return teamLeaders
       .filter((emp) => {
@@ -51,13 +55,11 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
         const convB = parseNumber(b.convert);
         const balA = getEmployeeBalance(a, RATE_TEAM_LEADER);
         const balB = getEmployeeBalance(b, RATE_TEAM_LEADER);
-        
-        // Literal interpretation: "Convert plus Balance"
-        return (convB + balB) - (convA + balA);
+        return convB + balB - (convA + balA);
       });
   }, [teamLeaders]);
 
-  // 2. Filter and Sort Team Trainers (Strict serial by Convert Descending)
+  // 2. Filter and Sort Team Trainers (Strict serial by Convert + Balance Descending)
   const processedTrainers = React.useMemo(() => {
     return teamTrainers
       .filter((emp) => {
@@ -69,358 +71,950 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
         const convB = parseNumber(b.convert);
         const balA = getEmployeeBalance(a, RATE_TEAM_TRAINER);
         const balB = getEmployeeBalance(b, RATE_TEAM_TRAINER);
-        
-        // Literal interpretation: "Convert plus Balance"
-        return (convB + balB) - (convA + balA);
+        return convB + balB - (convA + balA);
       });
   }, [teamTrainers]);
+
+  const leaderTotals = React.useMemo(
+    () => calculateSectionTotals(processedLeaders, RATE_TEAM_LEADER, 'leader'),
+    [processedLeaders]
+  );
+
+  const trainerTotals = React.useMemo(
+    () => calculateSectionTotals(processedTrainers, RATE_TEAM_TRAINER, 'trainer'),
+    [processedTrainers]
+  );
+
+  const resolvedDocTitle =
+    sectionFilter === 'leaders'
+      ? 'SALARY SHEET — TEAM LEADERS'
+      : sectionFilter === 'trainers'
+      ? 'SALARY SHEET — TEAM TRAINERS'
+      : documentTitle || 'SALARY SHEET';
+
+  const isCompact = variant === 'compact';
+
+  if (isCompact) {
+    return (
+      <div
+        id={id}
+        className="bg-white text-slate-900 mx-auto p-6 print-container"
+        style={{
+          width: '1080px',
+          minWidth: '1080px',
+          maxWidth: '1080px',
+          minHeight: 'auto',
+          fontFamily: 'Arial, "Helvetica Neue", Helvetica, "Segoe UI", system-ui, sans-serif',
+          border: '1px solid #CBD5E1',
+          backgroundColor: '#FFFFFF',
+          boxSizing: 'border-box',
+        }}
+      >
+        {/* Centered Minimal Header (Screenshot Style) */}
+        <div className="text-center pb-3 mb-3.5" style={{ borderBottom: '1px solid #E2E8F0' }}>
+          <h1
+            className="text-[15px] font-bold uppercase whitespace-nowrap"
+            style={{ color: '#1E293B', lineHeight: 1.35, letterSpacing: '0.02em' }}
+          >
+            {companyName}
+          </h1>
+          <div
+            className="text-[11.5px] font-semibold mt-0.5 whitespace-nowrap"
+            style={{ color: '#475569', lineHeight: 1.35 }}
+          >
+            {resolvedDocTitle} · {periodMonth}
+          </div>
+        </div>
+
+        {/* 1. TEAM LEADERS COMPACT TABLE (No Subtotal Row at Bottom) */}
+        {(sectionFilter === 'all' || sectionFilter === 'leaders') && (
+          <div className="mb-4">
+            <div
+              className="flex flex-row items-center justify-between px-1 pb-1"
+              style={{ lineHeight: 1.35 }}
+            >
+              <span className="text-[11px] font-bold uppercase whitespace-nowrap" style={{ color: '#33475B' }}>
+                Team Leaders Salary Sheet
+              </span>
+              <span className="text-[10.5px] font-medium tabular-nums whitespace-nowrap" style={{ color: '#64748B' }}>
+                Rate: 60 BDT / Convert · Active Staff: {processedLeaders.length}
+              </span>
+            </div>
+
+            <table
+              className="w-full text-[11.5px] text-left border-collapse"
+              style={{ border: '1px solid #CBD5E1', borderCollapse: 'collapse' }}
+            >
+              <thead>
+                <tr
+                  className="text-[11px] font-bold text-center"
+                  style={{ backgroundColor: '#33475B', color: '#FFFFFF', lineHeight: 1.35 }}
+                >
+                  <th className="py-1.5 px-2 w-11 whitespace-nowrap" style={{ border: '1px solid #475569' }}>SL</th>
+                  <th className="py-1.5 px-2.5 text-left min-w-[220px] whitespace-nowrap" style={{ border: '1px solid #475569' }}>Employee Name</th>
+                  <th className="py-1.5 px-2 w-22 whitespace-nowrap" style={{ border: '1px solid #475569' }}>Convert</th>
+                  <th className="py-1.5 px-2.5 w-26 text-right whitespace-nowrap" style={{ border: '1px solid #475569' }}>Balance</th>
+                  <th className="py-1.5 px-2 w-20 whitespace-nowrap" style={{ border: '1px solid #475569' }}>Target</th>
+                  <th className="py-1.5 px-2 w-20 whitespace-nowrap" style={{ border: '1px solid #475569' }}>Bonus</th>
+                  <th className="py-1.5 px-2.5 w-24 text-right whitespace-nowrap" style={{ border: '1px solid #475569' }}>Incentive</th>
+                  <th className="py-1.5 px-2 w-20 whitespace-nowrap" style={{ border: '1px solid #475569' }}>Fine</th>
+                  <th className="py-1.5 px-3 w-32 text-right whitespace-nowrap" style={{ border: '1px solid #475569' }}>Total Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {processedLeaders.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={9}
+                      className="py-5 text-center text-xs"
+                      style={{ color: '#64748B', border: '1px solid #E2E8F0' }}
+                    >
+                      No active Team Leaders with balance &gt; 0.
+                    </td>
+                  </tr>
+                ) : (
+                  processedLeaders.map((emp, index) => {
+                    const balance = getEmployeeBalance(emp, RATE_TEAM_LEADER);
+                    const incentiveVal = getEmployeeIncentive(emp, 'leader');
+                    const totalAmount = getEmployeeTotalAmount(emp, RATE_TEAM_LEADER, 'leader');
+                    const bonusVal = parseNumber(emp.bonus);
+                    const fineVal = parseNumber(emp.fine);
+
+                    return (
+                      <tr key={emp.id || index} className="text-[11.5px]" style={{ backgroundColor: '#FFFFFF', lineHeight: 1.3 }}>
+                        <td className="py-1.5 px-2 text-center tabular-nums font-medium" style={{ color: '#475569', border: '1px solid #E2E8F0' }}>
+                          {index + 1}
+                        </td>
+                        <td className="py-1.5 px-2.5 font-semibold uppercase whitespace-nowrap" style={{ color: '#111827', border: '1px solid #E2E8F0' }}>
+                          {emp.name}
+                        </td>
+                        <td className="py-1.5 px-2 text-center tabular-nums font-semibold" style={{ color: '#1E293B', border: '1px solid #E2E8F0' }}>
+                          {emp.convert === '' ? 0 : emp.convert}
+                        </td>
+                        <td className="py-1.5 px-2.5 text-right tabular-nums" style={{ color: '#1E293B', border: '1px solid #E2E8F0' }}>
+                          {formatBDT(balance)}
+                        </td>
+                        <td className="py-1.5 px-2 text-center tabular-nums" style={{ color: '#64748B', border: '1px solid #E2E8F0' }}>
+                          {emp.target === '' ? '—' : emp.target}
+                        </td>
+                        <td className="py-1.5 px-2 text-center tabular-nums" style={{ color: bonusVal > 0 ? '#1E293B' : '#94A3B8', border: '1px solid #E2E8F0' }}>
+                          {bonusVal > 0 ? formatBDT(bonusVal) : 'NO'}
+                        </td>
+                        <td className="py-1.5 px-2.5 text-right tabular-nums" style={{ color: incentiveVal > 0 ? '#1E293B' : '#94A3B8', border: '1px solid #E2E8F0' }}>
+                          {incentiveVal === 0 ? '—' : formatBDT(incentiveVal)}
+                        </td>
+                        <td className="py-1.5 px-2 text-center tabular-nums" style={{ color: fineVal > 0 ? '#1E293B' : '#94A3B8', border: '1px solid #E2E8F0' }}>
+                          {fineVal > 0 ? `-${formatBDT(fineVal)}` : '0'}
+                        </td>
+                        <td className="py-1.5 px-3 text-right font-bold tabular-nums whitespace-nowrap" style={{ color: '#111827', border: '1px solid #E2E8F0' }}>
+                          ৳ {formatBDT(totalAmount)}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* 2. TEAM TRAINERS COMPACT TABLE */}
+        {(sectionFilter === 'all' || sectionFilter === 'trainers') && (
+          <div className="mb-4">
+            <div
+              className="flex flex-row items-center justify-between px-1 pb-1"
+              style={{ lineHeight: 1.35 }}
+            >
+              <span className="text-[11px] font-bold uppercase whitespace-nowrap" style={{ color: '#33475B' }}>
+                Team Trainers Salary Sheet
+              </span>
+              <span className="text-[10.5px] font-medium tabular-nums whitespace-nowrap" style={{ color: '#64748B' }}>
+                Rate: 50 BDT / Convert · Active Staff: {processedTrainers.length}
+              </span>
+            </div>
+
+            <table
+              className="w-full text-[11.5px] text-left border-collapse"
+              style={{ border: '1px solid #CBD5E1', borderCollapse: 'collapse' }}
+            >
+              <thead>
+                <tr
+                  className="text-[11px] font-bold text-center"
+                  style={{ backgroundColor: '#33475B', color: '#FFFFFF', lineHeight: 1.35 }}
+                >
+                  <th className="py-1.5 px-2 w-11 whitespace-nowrap" style={{ border: '1px solid #475569' }}>SL</th>
+                  <th className="py-1.5 px-2.5 text-left min-w-[220px] whitespace-nowrap" style={{ border: '1px solid #475569' }}>Employee Name</th>
+                  <th className="py-1.5 px-2 w-22 whitespace-nowrap" style={{ border: '1px solid #475569' }}>Convert</th>
+                  <th className="py-1.5 px-2.5 w-26 text-right whitespace-nowrap" style={{ border: '1px solid #475569' }}>Balance</th>
+                  <th className="py-1.5 px-2 w-20 whitespace-nowrap" style={{ border: '1px solid #475569' }}>Target</th>
+                  <th className="py-1.5 px-2 w-20 whitespace-nowrap" style={{ border: '1px solid #475569' }}>Bonus</th>
+                  <th className="py-1.5 px-2.5 w-24 text-right whitespace-nowrap" style={{ border: '1px solid #475569' }}>Incentive</th>
+                  <th className="py-1.5 px-2 w-20 whitespace-nowrap" style={{ border: '1px solid #475569' }}>Fine</th>
+                  <th className="py-1.5 px-3 w-32 text-right whitespace-nowrap" style={{ border: '1px solid #475569' }}>Total Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {processedTrainers.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={9}
+                      className="py-5 text-center text-xs"
+                      style={{ color: '#64748B', border: '1px solid #E2E8F0' }}
+                    >
+                      No active Team Trainers with balance &gt; 0.
+                    </td>
+                  </tr>
+                ) : (
+                  processedTrainers.map((emp, index) => {
+                    const balance = getEmployeeBalance(emp, RATE_TEAM_TRAINER);
+                    const incentiveVal = getEmployeeIncentive(emp, 'trainer');
+                    const totalAmount = getEmployeeTotalAmount(emp, RATE_TEAM_TRAINER, 'trainer');
+                    const bonusVal = parseNumber(emp.bonus);
+                    const fineVal = parseNumber(emp.fine);
+
+                    return (
+                      <tr key={emp.id || index} className="text-[11.5px]" style={{ backgroundColor: '#FFFFFF', lineHeight: 1.3 }}>
+                        <td className="py-1.5 px-2 text-center tabular-nums font-medium" style={{ color: '#475569', border: '1px solid #E2E8F0' }}>
+                          {index + 1}
+                        </td>
+                        <td className="py-1.5 px-2.5 font-semibold uppercase whitespace-nowrap" style={{ color: '#111827', border: '1px solid #E2E8F0' }}>
+                          {emp.name}
+                        </td>
+                        <td className="py-1.5 px-2 text-center tabular-nums font-semibold" style={{ color: '#1E293B', border: '1px solid #E2E8F0' }}>
+                          {emp.convert === '' ? 0 : emp.convert}
+                        </td>
+                        <td className="py-1.5 px-2.5 text-right tabular-nums" style={{ color: '#1E293B', border: '1px solid #E2E8F0' }}>
+                          {formatBDT(balance)}
+                        </td>
+                        <td className="py-1.5 px-2 text-center tabular-nums" style={{ color: '#64748B', border: '1px solid #E2E8F0' }}>
+                          {emp.target === '' ? '—' : emp.target}
+                        </td>
+                        <td className="py-1.5 px-2 text-center tabular-nums" style={{ color: bonusVal > 0 ? '#1E293B' : '#94A3B8', border: '1px solid #E2E8F0' }}>
+                          {bonusVal > 0 ? formatBDT(bonusVal) : 'NO'}
+                        </td>
+                        <td className="py-1.5 px-2.5 text-right tabular-nums" style={{ color: incentiveVal > 0 ? '#1E293B' : '#94A3B8', border: '1px solid #E2E8F0' }}>
+                          {incentiveVal === 0 ? '—' : formatBDT(incentiveVal)}
+                        </td>
+                        <td className="py-1.5 px-2 text-center tabular-nums" style={{ color: fineVal > 0 ? '#1E293B' : '#94A3B8', border: '1px solid #E2E8F0' }}>
+                          {fineVal > 0 ? `-${formatBDT(fineVal)}` : '0'}
+                        </td>
+                        <td className="py-1.5 px-3 text-right font-bold tabular-nums whitespace-nowrap" style={{ color: '#111827', border: '1px solid #E2E8F0' }}>
+                          ৳ {formatBDT(totalAmount)}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+
+              {processedTrainers.length > 0 && (
+                <tfoot>
+                  <tr className="text-[11.5px] font-bold" style={{ backgroundColor: '#F8FAFC', lineHeight: 1.35 }}>
+                    <td
+                      colSpan={2}
+                      className="py-1.5 px-2.5 text-right uppercase whitespace-nowrap"
+                      style={{ color: '#33475B', border: '1px solid #CBD5E1', borderTop: '1.5px solid #33475B' }}
+                    >
+                      Team Trainers Subtotal ({processedTrainers.length} Staff)
+                    </td>
+                    <td className="py-1.5 px-2 text-center tabular-nums" style={{ color: '#1E293B', border: '1px solid #CBD5E1', borderTop: '1.5px solid #33475B' }}>
+                      {Number.isInteger(trainerTotals.totalConvert)
+                        ? trainerTotals.totalConvert
+                        : trainerTotals.totalConvert.toFixed(2).replace(/\.00$/, '')}
+                    </td>
+                    <td className="py-1.5 px-2.5 text-right tabular-nums" style={{ color: '#1E293B', border: '1px solid #CBD5E1', borderTop: '1.5px solid #33475B' }}>
+                      {formatBDT(trainerTotals.totalBalance)}
+                    </td>
+                    <td className="py-1.5 px-2 text-center" style={{ color: '#64748B', border: '1px solid #CBD5E1', borderTop: '1.5px solid #33475B' }}>—</td>
+                    <td className="py-1.5 px-2 text-center tabular-nums" style={{ color: '#1E293B', border: '1px solid #CBD5E1', borderTop: '1.5px solid #33475B' }}>
+                      {formatBDT(trainerTotals.totalBonus)}
+                    </td>
+                    <td className="py-1.5 px-2.5 text-right tabular-nums" style={{ color: '#1E293B', border: '1px solid #CBD5E1', borderTop: '1.5px solid #33475B' }}>
+                      {formatBDT(trainerTotals.totalIncentive)}
+                    </td>
+                    <td className="py-1.5 px-2 text-center tabular-nums" style={{ color: '#1E293B', border: '1px solid #CBD5E1', borderTop: '1.5px solid #33475B' }}>
+                      {trainerTotals.totalFine > 0 ? `-${formatBDT(trainerTotals.totalFine)}` : '0'}
+                    </td>
+                    <td className="py-1.5 px-3 text-right tabular-nums whitespace-nowrap" style={{ color: '#111827', border: '1px solid #CBD5E1', borderTop: '1.5px solid #33475B' }}>
+                      ৳ {formatBDT(trainerTotals.totalAmount)}
+                    </td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+        )}
+
+        {/* Compact Signature Footer */}
+        <AdminVerification
+          generatedDate={generatedDate}
+          generatedTime={generatedTime}
+          adminName={adminName}
+          adminRole={adminRole}
+          compact={true}
+        />
+      </div>
+    );
+  }
 
   return (
     <div
       id={id}
-      className="bg-white text-slate-900 mx-auto p-6 md:p-10 print-container"
+      className="bg-white text-slate-900 mx-auto p-8 md:p-10 print-container"
       style={{
+        width: '1080px',
+        minWidth: '1080px',
         maxWidth: '1080px',
-        width: '100%',
         minHeight: 'auto',
-        fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+        fontFamily: 'Arial, "Helvetica Neue", Helvetica, "Segoe UI", system-ui, sans-serif',
+        border: '1px solid #CBD5E1',
+        backgroundColor: '#FFFFFF',
+        boxSizing: 'border-box',
       }}
     >
-      {/* Top Corporate Accent Bar */}
+      {/* Solid Oxford Navy Formal Top Rule */}
       <div
-        className="h-2 w-full rounded-t-sm mb-6"
+        className="w-full mb-6"
         style={{
-          background: 'linear-gradient(to right, #1e3a8a, #4338ca, #059669)',
+          height: '4px',
+          backgroundColor: '#0F2942',
         }}
-      ></div>
+      />
 
-      {/* ========================================================
-          EXECUTIVE DOCUMENT HEADER - PRESTIGIOUS CORPORATE IDENTITY
-         ======================================================== */}
-      <div className="border-b-2 border-[#cbd5e1] pb-6 mb-7">
-        {/* Top Header Row: Emblem + Company Name + Official Status */}
-        <div className="flex flex-col items-center text-center">
-          {/* Corporate Crest / Emblem */}
-          <div className="flex items-center gap-3 mb-2">
+      {/* Executive Corporate Letterhead */}
+      <div className="pb-5 mb-6" style={{ borderBottom: '1.5px solid #CBD5E1' }}>
+        <div className="flex flex-row items-center justify-between gap-6">
+          {/* Left: Monogram & Organization Name (Single clean line, no extra subtitle) */}
+          <div className="flex items-center gap-3.5 min-w-0">
             <div
-              className="w-12 h-12 rounded-xl text-white flex items-center justify-center shadow-md border border-[#334155]"
+              className="w-11 h-11 rounded-md flex items-center justify-center font-bold text-base shrink-0"
               style={{
-                background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #0a1128 100%)',
+                backgroundColor: '#0F2942',
+                color: '#FFFFFF',
+                border: '1px solid #1E3A5F',
               }}
             >
-              <BookOpen className="w-6 h-6 text-[#38bdf8]" />
+              UE
             </div>
-            <div className="text-left">
-              <div className="text-[10px] font-black tracking-widest text-[#1d4ed8] uppercase">
-                ESTD. 2026 • OFFICIAL GOVERNMENT AUDIT COMPLIANT
-              </div>
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight uppercase text-[#020617] leading-tight">
-                UNITY EARNING <span className="text-[#1d4ed8]">E-LEARNING</span> <span className="text-[#047857]">PLATFORM</span>
-              </h1>
-            </div>
+            <h1
+              className="text-[20px] font-bold uppercase whitespace-nowrap"
+              style={{ color: '#0F172A', lineHeight: 1.35, letterSpacing: '0.01em' }}
+            >
+              {companyName}
+            </h1>
           </div>
 
-          <p className="text-xs sm:text-sm font-semibold tracking-wider text-[#475569] uppercase mt-0.5">
-            Department of Human Resources, Payroll & Financial Accounts
-          </p>
-
-          {/* Official Document Title Ribbon */}
-          <div className="mt-4 mb-4">
+          {/* Right: Formal Title Box (Guaranteed fit, single line, no overflow) */}
+          <div
+            className="px-5 py-2.5 rounded-md text-right shrink-0"
+            style={{
+              backgroundColor: '#0F2942',
+              color: '#FFFFFF',
+            }}
+          >
             <div
-              className="px-8 py-2.5 text-white font-black text-base sm:text-lg tracking-widest rounded-md uppercase shadow-sm border border-[#1e293b] flex items-center gap-3"
-              style={{
-                background: 'linear-gradient(to right, #0f172a 0%, #1e1b4b 50%, #0f172a 100%)',
-              }}
+              className="text-[9.5px] font-semibold uppercase whitespace-nowrap"
+              style={{ color: '#CBD5E1', letterSpacing: '0.08em', lineHeight: 1.4 }}
             >
-              <span className="w-2 h-2 rounded-full bg-[#34d399]"></span>
-              <span>
-                {sectionFilter === 'leaders'
-                  ? 'SALARY SHEET — TEAM LEADERS'
-                  : sectionFilter === 'trainers'
-                  ? 'SALARY SHEET — TEAM TRAINERS'
-                  : documentTitle}
-              </span>
-              <span className="text-[#94a3b8] font-normal">|</span>
-              <span className="text-xs font-bold tracking-wider text-[#cbd5e1]">
-                DISBURSEMENT LEDGER
-              </span>
-              <span className="w-2 h-2 rounded-full bg-[#34d399]"></span>
+              Official Payroll Workbook
+            </div>
+            <div
+              className="text-[13px] font-bold uppercase whitespace-nowrap mt-0.5"
+              style={{ letterSpacing: '0.03em', lineHeight: 1.4 }}
+            >
+              {resolvedDocTitle}
             </div>
           </div>
+        </div>
 
-          {/* Structured 4-Column Official Metadata Grid */}
-          <div className="w-full max-w-3xl grid grid-cols-2 sm:grid-cols-4 gap-2 text-left mt-1">
-            <div
-              className="rounded p-2.5 border"
-              style={{ backgroundColor: '#f8fafc', borderColor: '#cbd5e1' }}
-            >
-              <span className="flex items-center gap-1 text-[10px] font-bold text-[#64748b] uppercase tracking-wider">
-                <Calendar className="w-3 h-3 text-[#2563eb]" />
-                Disbursement Period
-              </span>
-              <strong className="block text-xs font-black text-[#0f172a] mt-0.5 font-mono">
-                {periodMonth}
-              </strong>
-            </div>
+        {/* Excel-Style 4-Column Hairline Metadata Strip */}
+        <div
+          className="mt-5 grid grid-cols-4 overflow-hidden"
+          style={{
+            border: '1px solid #94A3B8',
+            backgroundColor: '#F8FAFC',
+          }}
+        >
+          <div className="px-3.5 py-2.5" style={{ borderRight: '1px solid #CBD5E1', lineHeight: 1.4 }}>
+            <span className="block text-[10px] font-bold uppercase whitespace-nowrap" style={{ color: '#64748B', letterSpacing: '0.04em' }}>
+              Disbursement Period
+            </span>
+            <strong className="block text-xs font-bold mt-0.5 tabular-nums whitespace-nowrap" style={{ color: '#0F172A' }}>
+              {periodMonth}
+            </strong>
+          </div>
 
-            <div
-              className="rounded p-2.5 border"
-              style={{ backgroundColor: '#f8fafc', borderColor: '#cbd5e1' }}
-            >
-              <span className="flex items-center gap-1 text-[10px] font-bold text-[#64748b] uppercase tracking-wider">
-                <Hash className="w-3 h-3 text-[#4f46e5]" />
-                Ledger Ref No.
-              </span>
-              <strong className="block text-xs font-black text-[#0f172a] mt-0.5 font-mono">
-                UEP-PR-2026/09
-              </strong>
-            </div>
+          <div className="px-3.5 py-2.5" style={{ borderRight: '1px solid #CBD5E1', lineHeight: 1.4 }}>
+            <span className="block text-[10px] font-bold uppercase whitespace-nowrap" style={{ color: '#64748B', letterSpacing: '0.04em' }}>
+              Worksheet Reference
+            </span>
+            <strong className="block text-xs font-bold mt-0.5 tabular-nums whitespace-nowrap" style={{ color: '#0F172A' }}>
+              UEP-XLS-2026
+            </strong>
+          </div>
 
-            <div
-              className="rounded p-2.5 border"
-              style={{ backgroundColor: '#f8fafc', borderColor: '#cbd5e1' }}
-            >
-              <span className="flex items-center gap-1 text-[10px] font-bold text-[#64748b] uppercase tracking-wider">
-                <DollarSign className="w-3 h-3 text-[#059669]" />
-                Disbursement Currency
-              </span>
-              <strong className="block text-xs font-black text-[#0f172a] mt-0.5">
-                BDT (Taka - ৳)
-              </strong>
-            </div>
+          <div className="px-3.5 py-2.5" style={{ borderRight: '1px solid #CBD5E1', lineHeight: 1.4 }}>
+            <span className="block text-[10px] font-bold uppercase whitespace-nowrap" style={{ color: '#64748B', letterSpacing: '0.04em' }}>
+              Currency Unit
+            </span>
+            <strong className="block text-xs font-bold mt-0.5 whitespace-nowrap" style={{ color: '#0F172A' }}>
+              BDT (Taka - ৳)
+            </strong>
+          </div>
 
-            <div
-              className="rounded p-2.5 border"
-              style={{ backgroundColor: '#ecfdf5', borderColor: '#6ee7b7' }}
-            >
-              <span className="flex items-center gap-1 text-[10px] font-bold text-[#047857] uppercase tracking-wider">
-                <CheckCircle2 className="w-3 h-3 text-[#059669]" />
-                Verification Status
-              </span>
-              <strong className="block text-xs font-black text-[#064e3b] mt-0.5">
-                Approved & Validated
-              </strong>
-            </div>
+          <div className="px-3.5 py-2.5" style={{ backgroundColor: '#F0FDF4', lineHeight: 1.4 }}>
+            <span className="block text-[10px] font-bold uppercase whitespace-nowrap" style={{ color: '#166534', letterSpacing: '0.04em' }}>
+              Approval Status
+            </span>
+            <strong className="block text-xs font-bold mt-0.5 whitespace-nowrap" style={{ color: '#14532D' }}>
+              Verified &amp; Approved
+            </strong>
           </div>
         </div>
       </div>
 
       {/* ========================================================
-          1. TEAM LEADERS SECTION - EXCEL-STYLE UNIFORM GRID
+          1. TEAM LEADERS EXCEL SCHEDULE (OXFORD NAVY LEDGER)
          ======================================================== */}
       {(sectionFilter === 'all' || sectionFilter === 'leaders') && (
         <div className="mb-8">
-          {/* Section Header Banner with Excel Sheet Tab Style */}
-          <div className="bg-[#1e4b85] text-white py-2 px-4 font-black text-sm tracking-wider uppercase border border-[#1e4b85] flex items-center justify-between shadow-xs">
-          <span className="text-[11px] bg-white/20 px-2 py-0.5 rounded font-mono font-bold tracking-normal">
-            TAB 01: LEADERS
-          </span>
-          <span className="tracking-widest font-black">SALARY SHEET — TEAM LEADERS</span>
-          <span className="text-[11px] bg-white/20 px-2 py-0.5 rounded font-mono font-bold tracking-normal">
-            CONVERSION RATE: 60 BDT
-          </span>
-        </div>
-
-        <div className="overflow-x-auto no-scrollbar">
-          {/* Authentic Excel Table with Uniform 1px Clean Borders Across All Cells */}
-          <table 
-            className="w-full text-xs text-left border-collapse"
-            style={{ border: '1.5px solid #64748b', borderCollapse: 'collapse' }}
+          {/* Worksheet Section Header */}
+          <div
+            className="py-2.5 px-4 text-white flex flex-row items-center justify-between gap-4"
+            style={{
+              backgroundColor: '#0F2942',
+              border: '1.5px solid #0F2942',
+              borderBottom: 'none',
+              lineHeight: 1.4,
+            }}
           >
-            <thead>
-              <tr className="text-[11px] font-bold uppercase tracking-wider text-center">
-                <th className="py-2.5 px-2 w-12 text-white" style={{ backgroundColor: '#334155', border: '1px solid #64748b' }}>NO</th>
-                <th className="py-2.5 px-3 text-left text-white min-w-[190px]" style={{ backgroundColor: '#1e293b', border: '1px solid #64748b' }}>EMPLOYEE NAME</th>
-                <th className="py-2.5 px-2 w-24 text-white" style={{ backgroundColor: '#1d4ed8', border: '1px solid #64748b' }}>CONVERT</th>
-                <th className="py-2.5 px-3 w-28 text-white" style={{ backgroundColor: '#0284c7', border: '1px solid #64748b' }}>BALANCE</th>
-                <th className="py-2.5 px-2 w-20 text-white" style={{ backgroundColor: '#64748b', border: '1px solid #64748b' }}>TARGET</th>
-                <th className="py-2.5 px-2 w-20 text-white" style={{ backgroundColor: '#d97706', border: '1px solid #64748b' }}>BONUS</th>
-                <th className="py-2.5 px-3 w-24 text-white" style={{ backgroundColor: '#7c3aed', border: '1px solid #64748b' }}>INCENTIVE</th>
-                <th className="py-2.5 px-2 text-white font-black" style={{ backgroundColor: '#dc2626', border: '1px solid #64748b' }}>FINE</th>
-                <th className="py-2.5 px-4 w-32 text-white font-black" style={{ backgroundColor: '#059669', border: '1px solid #64748b' }}>TOTAL AMOUNT</th>
-              </tr>
-            </thead>
-            <tbody>
-              {processedLeaders.map((emp, index) => {
-                const balance = getEmployeeBalance(emp, RATE_TEAM_LEADER);
-                const incentiveVal = getEmployeeIncentive(emp, 'leader');
-                const totalAmount = getEmployeeTotalAmount(emp, RATE_TEAM_LEADER, 'leader');
-                const bonusVal = parseNumber(emp.bonus);
-                const fineVal = parseNumber(emp.fine);
+            <span className="text-xs font-bold uppercase whitespace-nowrap shrink-0" style={{ letterSpacing: '0.03em' }}>
+              Sheet 01 · Team Leaders Payroll Schedule
+            </span>
+            <span className="text-[11px] font-semibold tabular-nums whitespace-nowrap shrink-0" style={{ color: '#E2E8F0' }}>
+              Rate: 60 BDT / Convert · Active Staff: {processedLeaders.length}
+            </span>
+          </div>
 
-                return (
-                  <tr
-                    key={emp.id || index}
-                    className="hover:bg-slate-100/60 transition-colors font-medium text-slate-800"
+          <div className="overflow-x-auto no-scrollbar">
+            <table
+              className="w-full text-xs text-left border-collapse"
+              style={{
+                border: '1.5px solid #334155',
+                borderCollapse: 'collapse',
+              }}
+            >
+              <thead>
+                {/* Authentic Excel Column Letters Row (A - I) */}
+                <tr className="text-[10px] font-bold text-center">
+                  {EXCEL_COL_LETTERS.map((letter) => (
+                    <th
+                      key={`tl-col-${letter}`}
+                      className="py-1 px-2"
+                      style={{
+                        backgroundColor: '#E2E8F0',
+                        color: '#475569',
+                        border: '1px solid #94A3B8',
+                        lineHeight: 1.3,
+                      }}
+                    >
+                      {letter}
+                    </th>
+                  ))}
+                </tr>
+
+                {/* Formal Uniform Corporate Column Headers */}
+                <tr className="text-[10.5px] font-bold uppercase text-center" style={{ letterSpacing: '0.03em' }}>
+                  <th
+                    className="py-2.5 px-2 w-12 whitespace-nowrap"
+                    style={{ backgroundColor: '#1E293B', color: '#FFFFFF', border: '1px solid #475569' }}
                   >
-                    {/* NO - Crisp Gray Excel Box */}
-                    <td className="py-2 px-2 text-center font-bold text-slate-700" style={{ backgroundColor: '#f1f5f9', border: '1px solid #64748b' }}>
-                      {index + 1}
-                    </td>
+                    SL
+                  </th>
+                  <th
+                    className="py-2.5 px-3 text-left min-w-[215px] whitespace-nowrap"
+                    style={{ backgroundColor: '#1E293B', color: '#FFFFFF', border: '1px solid #475569' }}
+                  >
+                    Employee Name
+                  </th>
+                  <th
+                    className="py-2.5 px-2.5 w-24 whitespace-nowrap"
+                    style={{ backgroundColor: '#1E293B', color: '#FFFFFF', border: '1px solid #475569' }}
+                  >
+                    Convert
+                  </th>
+                  <th
+                    className="py-2.5 px-3 w-28 text-right whitespace-nowrap"
+                    style={{ backgroundColor: '#1E293B', color: '#FFFFFF', border: '1px solid #475569' }}
+                  >
+                    Balance
+                  </th>
+                  <th
+                    className="py-2.5 px-2 w-20 whitespace-nowrap"
+                    style={{ backgroundColor: '#1E293B', color: '#FFFFFF', border: '1px solid #475569' }}
+                  >
+                    Target
+                  </th>
+                  <th
+                    className="py-2.5 px-2.5 w-22 whitespace-nowrap"
+                    style={{ backgroundColor: '#1E293B', color: '#FFFFFF', border: '1px solid #475569' }}
+                  >
+                    Bonus
+                  </th>
+                  <th
+                    className="py-2.5 px-3 w-26 text-right whitespace-nowrap"
+                    style={{ backgroundColor: '#1E293B', color: '#FFFFFF', border: '1px solid #475569' }}
+                  >
+                    Incentive
+                  </th>
+                  <th
+                    className="py-2.5 px-2.5 w-22 whitespace-nowrap"
+                    style={{ backgroundColor: '#1E293B', color: '#FFFFFF', border: '1px solid #475569' }}
+                  >
+                    Fine
+                  </th>
+                  <th
+                    className="py-2.5 px-4 w-34 text-right whitespace-nowrap"
+                    style={{ backgroundColor: '#0F2942', color: '#FFFFFF', border: '1px solid #475569' }}
+                  >
+                    Total Amount
+                  </th>
+                </tr>
+              </thead>
 
-                    {/* NAME - Distinct Peach Box */}
-                    <td className="py-2 px-3 text-slate-950 font-extrabold tracking-wide uppercase" style={{ backgroundColor: '#fffbf2', border: '1px solid #64748b' }}>
-                      {emp.name || <span className="text-slate-400 italic font-normal">Empty</span>}
-                    </td>
-
-                    {/* CONVERT - Ice Blue Box */}
-                    <td className="py-2 px-2 text-center font-bold text-blue-950 tabular-nums" style={{ backgroundColor: '#eff6ff', border: '1px solid #64748b' }}>
-                      {emp.convert === '' ? 0 : emp.convert}
-                    </td>
-
-                    {/* BALANCE - Sky Cyan Box */}
-                    <td className="py-2 px-3 text-right tabular-nums font-extrabold text-sky-950" style={{ backgroundColor: '#e0f2fe', border: '1px solid #64748b' }}>
-                      {formatBDT(balance)}
-                    </td>
-
-                    {/* TARGET - Clean Slate Box */}
-                    <td className="py-2 px-2 text-center tabular-nums text-slate-700" style={{ backgroundColor: '#f8fafc', border: '1px solid #64748b' }}>
-                      {emp.target === '' ? '-' : emp.target}
-                    </td>
-
-                    {/* BONUS - Golden Amber Box */}
-                    <td className="py-2 px-2 text-center tabular-nums font-bold text-amber-950" style={{ backgroundColor: '#fef3c7', border: '1px solid #64748b' }}>
-                      {bonusVal > 0 ? (
-                        <span>{formatBDT(bonusVal)}</span>
-                      ) : (
-                        <span className="text-amber-700/60 font-medium">NO</span>
-                      )}
-                    </td>
-
-                    {/* INCENTIVE - Violet Box */}
-                    <td className="py-2 px-3 text-right tabular-nums font-bold text-purple-950" style={{ backgroundColor: '#f3e8ff', border: '1px solid #64748b' }}>
-                      {incentiveVal === 0 ? '-' : formatBDT(incentiveVal)}
-                    </td>
-
-                    {/* FINE - Soft Red Cell Box */}
-                    <td className="py-2 px-2 text-center tabular-nums font-black text-red-700" style={{ backgroundColor: '#fee2e2', border: '1px solid #64748b' }}>
-                      {fineVal > 0 ? (
-                        <span>-{formatBDT(fineVal)}</span>
-                      ) : (
-                        <span className="text-red-400 font-semibold">0</span>
-                      )}
-                    </td>
-
-                    {/* TOTAL AMOUNT - Soft Emerald Box */}
-                    <td className="py-2 px-4 text-right font-black text-emerald-950 tabular-nums text-sm" style={{ backgroundColor: '#dcfce7', border: '1px solid #64748b' }}>
-                      ৳ {formatBDT(totalAmount)}
+              <tbody>
+                {processedLeaders.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={9}
+                      className="py-8 text-center text-xs font-medium"
+                      style={{ color: '#64748B', backgroundColor: '#F8FAFC', border: '1px solid #CBD5E1' }}
+                    >
+                      No active Team Leaders with balance &gt; 0.
                     </td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                ) : (
+                  processedLeaders.map((emp, index) => {
+                    const balance = getEmployeeBalance(emp, RATE_TEAM_LEADER);
+                    const incentiveVal = getEmployeeIncentive(emp, 'leader');
+                    const totalAmount = getEmployeeTotalAmount(emp, RATE_TEAM_LEADER, 'leader');
+                    const bonusVal = parseNumber(emp.bonus);
+                    const fineVal = parseNumber(emp.fine);
+                    const rowBg = index % 2 === 0 ? '#FFFFFF' : '#F8FAFC';
+
+                    return (
+                      <tr key={emp.id || index} className="text-[12px]" style={{ lineHeight: 1.4 }}>
+                        <td
+                          className="py-2 px-2 text-center font-bold tabular-nums"
+                          style={{ backgroundColor: '#F1F5F9', color: '#475569', border: '1px solid #CBD5E1' }}
+                        >
+                          {index + 1}
+                        </td>
+                        <td
+                          className="py-2 px-3 font-bold uppercase whitespace-nowrap"
+                          style={{ backgroundColor: rowBg, color: '#0F172A', border: '1px solid #CBD5E1' }}
+                        >
+                          {emp.name}
+                        </td>
+                        <td
+                          className="py-2 px-2.5 text-center font-bold tabular-nums"
+                          style={{ backgroundColor: rowBg, color: '#0F2942', border: '1px solid #CBD5E1' }}
+                        >
+                          {emp.convert === '' ? 0 : emp.convert}
+                        </td>
+                        <td
+                          className="py-2 px-3 text-right font-semibold tabular-nums"
+                          style={{ backgroundColor: rowBg, color: '#1E293B', border: '1px solid #CBD5E1' }}
+                        >
+                          {formatBDT(balance)}
+                        </td>
+                        <td
+                          className="py-2 px-2 text-center tabular-nums"
+                          style={{ backgroundColor: rowBg, color: '#64748B', border: '1px solid #CBD5E1' }}
+                        >
+                          {emp.target === '' ? '—' : emp.target}
+                        </td>
+                        <td
+                          className="py-2 px-2.5 text-center tabular-nums font-semibold"
+                          style={{
+                            backgroundColor: rowBg,
+                            color: bonusVal > 0 ? '#0F172A' : '#94A3B8',
+                            border: '1px solid #CBD5E1',
+                          }}
+                        >
+                          {bonusVal > 0 ? formatBDT(bonusVal) : 'NO'}
+                        </td>
+                        <td
+                          className="py-2 px-3 text-right tabular-nums font-semibold"
+                          style={{
+                            backgroundColor: rowBg,
+                            color: incentiveVal > 0 ? '#0F2942' : '#94A3B8',
+                            border: '1px solid #CBD5E1',
+                          }}
+                        >
+                          {incentiveVal === 0 ? '—' : formatBDT(incentiveVal)}
+                        </td>
+                        <td
+                          className="py-2 px-2.5 text-center tabular-nums font-bold"
+                          style={{
+                            backgroundColor: fineVal > 0 ? '#FEF2F2' : rowBg,
+                            color: fineVal > 0 ? '#B91C1C' : '#94A3B8',
+                            border: '1px solid #CBD5E1',
+                          }}
+                        >
+                          {fineVal > 0 ? `-${formatBDT(fineVal)}` : '0'}
+                        </td>
+                        <td
+                          className="py-2 px-4 text-right font-bold tabular-nums text-[12.5px] whitespace-nowrap"
+                          style={{
+                            backgroundColor: index % 2 === 0 ? '#F0FDF4' : '#ECFDF5',
+                            color: '#14532D',
+                            border: '1px solid #CBD5E1',
+                            borderLeft: '1.5px solid #94A3B8',
+                          }}
+                        >
+                          ৳ {formatBDT(totalAmount)}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
       )}
 
       {/* ========================================================
-          2. TEAM TRAINERS SECTION - EXCEL-STYLE UNIFORM GRID
+          2. TEAM TRAINERS EXCEL SCHEDULE (FOREST EMERALD LEDGER)
          ======================================================== */}
       {(sectionFilter === 'all' || sectionFilter === 'trainers') && (
         <div className="mb-8">
-          {/* Section Header Banner with Excel Sheet Tab Style */}
-          <div className="bg-[#1f6834] text-white py-2 px-4 font-black text-sm tracking-wider uppercase border border-[#1f6834] flex items-center justify-between shadow-xs">
-          <span className="text-[11px] bg-white/20 px-2 py-0.5 rounded font-mono font-bold tracking-normal">
-            TAB 02: TRAINERS
-          </span>
-          <span className="tracking-widest font-black">SALARY SHEET — TEAM TRAINERS</span>
-          <span className="text-[11px] bg-white/20 px-2 py-0.5 rounded font-mono font-bold tracking-normal">
-            CONVERSION RATE: 50 BDT
-          </span>
-        </div>
-
-        <div className="overflow-x-auto no-scrollbar">
-          {/* Authentic Excel Table with Uniform 1px Clean Borders Across All Cells */}
-          <table 
-            className="w-full text-xs text-left border-collapse"
-            style={{ border: '1.5px solid #334155', borderCollapse: 'collapse' }}
+          {/* Worksheet Section Header */}
+          <div
+            className="py-2.5 px-4 text-white flex flex-row items-center justify-between gap-4"
+            style={{
+              backgroundColor: '#14532D',
+              border: '1.5px solid #14532D',
+              borderBottom: 'none',
+              lineHeight: 1.4,
+            }}
           >
-            <thead>
-              <tr className="text-[11px] font-bold uppercase tracking-wider text-center">
-                <th className="py-2.5 px-2 w-12 text-white" style={{ backgroundColor: '#334155', border: '1px solid #334155' }}>NO</th>
-                <th className="py-2.5 px-3 text-left text-white min-w-[190px]" style={{ backgroundColor: '#1e293b', border: '1px solid #334155' }}>EMPLOYEE NAME</th>
-                <th className="py-2.5 px-2 w-24 text-white" style={{ backgroundColor: '#1d4ed8', border: '1px solid #334155' }}>CONVERT</th>
-                <th className="py-2.5 px-3 w-28 text-white" style={{ backgroundColor: '#0284c7', border: '1px solid #334155' }}>BALANCE</th>
-                <th className="py-2.5 px-2 w-20 text-white" style={{ backgroundColor: '#64748b', border: '1px solid #334155' }}>TARGET</th>
-                <th className="py-2.5 px-2 w-20 text-white" style={{ backgroundColor: '#d97706', border: '1px solid #334155' }}>BONUS</th>
-                <th className="py-2.5 px-3 w-24 text-white" style={{ backgroundColor: '#7c3aed', border: '1px solid #334155' }}>INCENTIVE</th>
-                <th className="py-2.5 px-2 text-white font-black" style={{ backgroundColor: '#dc2626', border: '1px solid #334155' }}>FINE</th>
-                <th className="py-2.5 px-4 w-32 text-white font-black" style={{ backgroundColor: '#059669', border: '1px solid #334155' }}>TOTAL AMOUNT</th>
-              </tr>
-            </thead>
-            <tbody>
-              {processedTrainers.map((emp, index) => {
-                const balance = getEmployeeBalance(emp, RATE_TEAM_TRAINER);
-                const incentiveVal = getEmployeeIncentive(emp, 'trainer');
-                const totalAmount = getEmployeeTotalAmount(emp, RATE_TEAM_TRAINER, 'trainer');
-                const bonusVal = parseNumber(emp.bonus);
-                const fineVal = parseNumber(emp.fine);
+            <span className="text-xs font-bold uppercase whitespace-nowrap shrink-0" style={{ letterSpacing: '0.03em' }}>
+              Sheet 02 · Team Trainers Payroll Schedule
+            </span>
+            <span className="text-[11px] font-semibold tabular-nums whitespace-nowrap shrink-0" style={{ color: '#DCFCE7' }}>
+              Rate: 50 BDT / Convert · Active Staff: {processedTrainers.length}
+            </span>
+          </div>
 
-                return (
-                  <tr
-                    key={emp.id || index}
-                    className="hover:bg-slate-100/60 transition-colors font-medium text-slate-800"
+          <div className="overflow-x-auto no-scrollbar">
+            <table
+              className="w-full text-xs text-left border-collapse"
+              style={{
+                border: '1.5px solid #334155',
+                borderCollapse: 'collapse',
+              }}
+            >
+              <thead>
+                {/* Authentic Excel Column Letters Row (A - I) */}
+                <tr className="text-[10px] font-bold text-center">
+                  {EXCEL_COL_LETTERS.map((letter) => (
+                    <th
+                      key={`tt-col-${letter}`}
+                      className="py-1 px-2"
+                      style={{
+                        backgroundColor: '#E2E8F0',
+                        color: '#475569',
+                        border: '1px solid #94A3B8',
+                        lineHeight: 1.3,
+                      }}
+                    >
+                      {letter}
+                    </th>
+                  ))}
+                </tr>
+
+                {/* Formal Uniform Corporate Column Headers */}
+                <tr className="text-[10.5px] font-bold uppercase text-center" style={{ letterSpacing: '0.03em' }}>
+                  <th
+                    className="py-2.5 px-2 w-12 whitespace-nowrap"
+                    style={{ backgroundColor: '#1E293B', color: '#FFFFFF', border: '1px solid #475569' }}
                   >
-                    {/* NO - Crisp Gray Excel Box */}
-                    <td className="py-2 px-2 text-center font-bold text-slate-700" style={{ backgroundColor: '#f1f5f9', border: '1px solid #334155' }}>
-                      {index + 1}
-                    </td>
+                    SL
+                  </th>
+                  <th
+                    className="py-2.5 px-3 text-left min-w-[215px] whitespace-nowrap"
+                    style={{ backgroundColor: '#1E293B', color: '#FFFFFF', border: '1px solid #475569' }}
+                  >
+                    Employee Name
+                  </th>
+                  <th
+                    className="py-2.5 px-2.5 w-24 whitespace-nowrap"
+                    style={{ backgroundColor: '#1E293B', color: '#FFFFFF', border: '1px solid #475569' }}
+                  >
+                    Convert
+                  </th>
+                  <th
+                    className="py-2.5 px-3 w-28 text-right whitespace-nowrap"
+                    style={{ backgroundColor: '#1E293B', color: '#FFFFFF', border: '1px solid #475569' }}
+                  >
+                    Balance
+                  </th>
+                  <th
+                    className="py-2.5 px-2 w-20 whitespace-nowrap"
+                    style={{ backgroundColor: '#1E293B', color: '#FFFFFF', border: '1px solid #475569' }}
+                  >
+                    Target
+                  </th>
+                  <th
+                    className="py-2.5 px-2.5 w-22 whitespace-nowrap"
+                    style={{ backgroundColor: '#1E293B', color: '#FFFFFF', border: '1px solid #475569' }}
+                  >
+                    Bonus
+                  </th>
+                  <th
+                    className="py-2.5 px-3 w-26 text-right whitespace-nowrap"
+                    style={{ backgroundColor: '#1E293B', color: '#FFFFFF', border: '1px solid #475569' }}
+                  >
+                    Incentive
+                  </th>
+                  <th
+                    className="py-2.5 px-2.5 w-22 whitespace-nowrap"
+                    style={{ backgroundColor: '#1E293B', color: '#FFFFFF', border: '1px solid #475569' }}
+                  >
+                    Fine
+                  </th>
+                  <th
+                    className="py-2.5 px-4 w-34 text-right whitespace-nowrap"
+                    style={{ backgroundColor: '#14532D', color: '#FFFFFF', border: '1px solid #475569' }}
+                  >
+                    Total Amount
+                  </th>
+                </tr>
+              </thead>
 
-                    {/* NAME - Distinct Mint Box */}
-                    <td className="py-2 px-3 text-slate-950 font-extrabold tracking-wide uppercase" style={{ backgroundColor: '#f0fdf4', border: '1px solid #334155' }}>
-                      {emp.name || <span className="text-slate-400 italic font-normal">Empty</span>}
-                    </td>
-
-                    {/* CONVERT - Ice Blue Box */}
-                    <td className="py-2 px-2 text-center font-bold text-blue-950 tabular-nums" style={{ backgroundColor: '#eff6ff', border: '1px solid #334155' }}>
-                      {emp.convert === '' ? 0 : emp.convert}
-                    </td>
-
-                    {/* BALANCE - Sky Cyan Box */}
-                    <td className="py-2 px-3 text-right tabular-nums font-extrabold text-sky-950" style={{ backgroundColor: '#e0f2fe', border: '1px solid #334155' }}>
-                      {formatBDT(balance)}
-                    </td>
-
-                    {/* TARGET - Clean Slate Box */}
-                    <td className="py-2 px-2 text-center tabular-nums text-slate-700" style={{ backgroundColor: '#f8fafc', border: '1px solid #334155' }}>
-                      {emp.target === '' ? '-' : emp.target}
-                    </td>
-
-                    {/* BONUS - Golden Amber Box */}
-                    <td className="py-2 px-2 text-center tabular-nums font-bold text-amber-950" style={{ backgroundColor: '#fef3c7', border: '1px solid #334155' }}>
-                      {bonusVal > 0 ? (
-                        <span>{formatBDT(bonusVal)}</span>
-                      ) : (
-                        <span className="text-amber-700/60 font-medium">NO</span>
-                      )}
-                    </td>
-
-                    {/* INCENTIVE - Violet Box */}
-                    <td className="py-2 px-3 text-right tabular-nums font-bold text-purple-950" style={{ backgroundColor: '#f3e8ff', border: '1px solid #334155' }}>
-                      {incentiveVal === 0 ? '-' : formatBDT(incentiveVal)}
-                    </td>
-
-                    {/* FINE - Soft Red Cell Box */}
-                    <td className="py-2 px-2 text-center tabular-nums font-black text-red-700" style={{ backgroundColor: '#fee2e2', border: '1px solid #334155' }}>
-                      {fineVal > 0 ? (
-                        <span>-{formatBDT(fineVal)}</span>
-                      ) : (
-                        <span className="text-red-400 font-semibold">0</span>
-                      )}
-                    </td>
-
-                    {/* TOTAL AMOUNT - Soft Emerald Box */}
-                    <td className="py-2 px-4 text-right font-black text-emerald-950 tabular-nums text-sm" style={{ backgroundColor: '#dcfce7', border: '1px solid #334155' }}>
-                      ৳ {formatBDT(totalAmount)}
+              <tbody>
+                {processedTrainers.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={9}
+                      className="py-8 text-center text-xs font-medium"
+                      style={{ color: '#64748B', backgroundColor: '#F8FAFC', border: '1px solid #CBD5E1' }}
+                    >
+                      No active Team Trainers with balance &gt; 0.
                     </td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                ) : (
+                  processedTrainers.map((emp, index) => {
+                    const balance = getEmployeeBalance(emp, RATE_TEAM_TRAINER);
+                    const incentiveVal = getEmployeeIncentive(emp, 'trainer');
+                    const totalAmount = getEmployeeTotalAmount(emp, RATE_TEAM_TRAINER, 'trainer');
+                    const bonusVal = parseNumber(emp.bonus);
+                    const fineVal = parseNumber(emp.fine);
+                    const rowBg = index % 2 === 0 ? '#FFFFFF' : '#F8FAFC';
+
+                    return (
+                      <tr key={emp.id || index} className="text-[12px]" style={{ lineHeight: 1.4 }}>
+                        <td
+                          className="py-2 px-2 text-center font-bold tabular-nums"
+                          style={{ backgroundColor: '#F1F5F9', color: '#475569', border: '1px solid #CBD5E1' }}
+                        >
+                          {index + 1}
+                        </td>
+                        <td
+                          className="py-2 px-3 font-bold uppercase whitespace-nowrap"
+                          style={{ backgroundColor: rowBg, color: '#0F172A', border: '1px solid #CBD5E1' }}
+                        >
+                          {emp.name}
+                        </td>
+                        <td
+                          className="py-2 px-2.5 text-center font-bold tabular-nums"
+                          style={{ backgroundColor: rowBg, color: '#14532D', border: '1px solid #CBD5E1' }}
+                        >
+                          {emp.convert === '' ? 0 : emp.convert}
+                        </td>
+                        <td
+                          className="py-2 px-3 text-right font-semibold tabular-nums"
+                          style={{ backgroundColor: rowBg, color: '#1E293B', border: '1px solid #CBD5E1' }}
+                        >
+                          {formatBDT(balance)}
+                        </td>
+                        <td
+                          className="py-2 px-2 text-center tabular-nums"
+                          style={{ backgroundColor: rowBg, color: '#64748B', border: '1px solid #CBD5E1' }}
+                        >
+                          {emp.target === '' ? '—' : emp.target}
+                        </td>
+                        <td
+                          className="py-2 px-2.5 text-center tabular-nums font-semibold"
+                          style={{
+                            backgroundColor: rowBg,
+                            color: bonusVal > 0 ? '#0F172A' : '#94A3B8',
+                            border: '1px solid #CBD5E1',
+                          }}
+                        >
+                          {bonusVal > 0 ? formatBDT(bonusVal) : 'NO'}
+                        </td>
+                        <td
+                          className="py-2 px-3 text-right tabular-nums font-semibold"
+                          style={{
+                            backgroundColor: rowBg,
+                            color: incentiveVal > 0 ? '#14532D' : '#94A3B8',
+                            border: '1px solid #CBD5E1',
+                          }}
+                        >
+                          {incentiveVal === 0 ? '—' : formatBDT(incentiveVal)}
+                        </td>
+                        <td
+                          className="py-2 px-2.5 text-center tabular-nums font-bold"
+                          style={{
+                            backgroundColor: fineVal > 0 ? '#FEF2F2' : rowBg,
+                            color: fineVal > 0 ? '#B91C1C' : '#94A3B8',
+                            border: '1px solid #CBD5E1',
+                          }}
+                        >
+                          {fineVal > 0 ? `-${formatBDT(fineVal)}` : '0'}
+                        </td>
+                        <td
+                          className="py-2 px-4 text-right font-bold tabular-nums text-[12.5px] whitespace-nowrap"
+                          style={{
+                            backgroundColor: index % 2 === 0 ? '#F0FDF4' : '#ECFDF5',
+                            color: '#14532D',
+                            border: '1px solid #CBD5E1',
+                            borderLeft: '1.5px solid #94A3B8',
+                          }}
+                        >
+                          ৳ {formatBDT(totalAmount)}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+
+              {processedTrainers.length > 0 && (
+                <tfoot>
+                  <tr className="text-xs font-bold" style={{ lineHeight: 1.4 }}>
+                    <td
+                      colSpan={2}
+                      className="py-2.5 px-3 text-right uppercase whitespace-nowrap"
+                      style={{
+                        backgroundColor: '#E2E8F0',
+                        color: '#0F172A',
+                        border: '1px solid #94A3B8',
+                        borderTop: '2px solid #14532D',
+                        letterSpacing: '0.02em',
+                      }}
+                    >
+                      Team Trainers Subtotal ({processedTrainers.length} Staff)
+                    </td>
+                    <td
+                      className="py-2.5 px-2.5 text-center tabular-nums"
+                      style={{
+                        backgroundColor: '#F1F5F9',
+                        color: '#14532D',
+                        border: '1px solid #94A3B8',
+                        borderTop: '2px solid #14532D',
+                      }}
+                    >
+                      {Number.isInteger(trainerTotals.totalConvert)
+                        ? trainerTotals.totalConvert
+                        : trainerTotals.totalConvert.toFixed(2).replace(/\.00$/, '')}
+                    </td>
+                    <td
+                      className="py-2.5 px-3 text-right tabular-nums"
+                      style={{
+                        backgroundColor: '#F1F5F9',
+                        color: '#0F172A',
+                        border: '1px solid #94A3B8',
+                        borderTop: '2px solid #14532D',
+                      }}
+                    >
+                      {formatBDT(trainerTotals.totalBalance)}
+                    </td>
+                    <td
+                      className="py-2.5 px-2 text-center"
+                      style={{
+                        backgroundColor: '#F1F5F9',
+                        color: '#64748B',
+                        border: '1px solid #94A3B8',
+                        borderTop: '2px solid #14532D',
+                      }}
+                    >
+                      —
+                    </td>
+                    <td
+                      className="py-2.5 px-2.5 text-center tabular-nums"
+                      style={{
+                        backgroundColor: '#F1F5F9',
+                        color: '#0F172A',
+                        border: '1px solid #94A3B8',
+                        borderTop: '2px solid #14532D',
+                      }}
+                    >
+                      {formatBDT(trainerTotals.totalBonus)}
+                    </td>
+                    <td
+                      className="py-2.5 px-3 text-right tabular-nums"
+                      style={{
+                        backgroundColor: '#F1F5F9',
+                        color: '#14532D',
+                        border: '1px solid #94A3B8',
+                        borderTop: '2px solid #14532D',
+                      }}
+                    >
+                      {formatBDT(trainerTotals.totalIncentive)}
+                    </td>
+                    <td
+                      className="py-2.5 px-2.5 text-center tabular-nums"
+                      style={{
+                        backgroundColor: '#F1F5F9',
+                        color: trainerTotals.totalFine > 0 ? '#B91C1C' : '#64748B',
+                        border: '1px solid #94A3B8',
+                        borderTop: '2px solid #14532D',
+                      }}
+                    >
+                      {trainerTotals.totalFine > 0 ? `-${formatBDT(trainerTotals.totalFine)}` : '0'}
+                    </td>
+                    <td
+                      className="py-2.5 px-4 text-right tabular-nums text-[13px] whitespace-nowrap"
+                      style={{
+                        backgroundColor: '#DCFCE7',
+                        color: '#14532D',
+                        border: '1px solid #94A3B8',
+                        borderTop: '2px solid #14532D',
+                        borderLeft: '1.5px solid #64748B',
+                      }}
+                    >
+                      ৳ {formatBDT(trainerTotals.totalAmount)}
+                    </td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* Combined Grand Net Payroll Summary Bar */}
+      {sectionFilter === 'all' && (processedLeaders.length > 0 || processedTrainers.length > 0) && (
+        <div
+          className="mb-3 px-5 py-3.5 flex flex-row items-center justify-between gap-4"
+          style={{
+            backgroundColor: '#0F2942',
+            color: '#FFFFFF',
+            border: '1.5px solid #0F2942',
+            lineHeight: 1.4,
+          }}
+        >
+          <span className="text-xs font-bold uppercase whitespace-nowrap" style={{ letterSpacing: '0.03em' }}>
+            Grand Net Payroll Payable ({processedLeaders.length + processedTrainers.length} Staff · Leaders + Trainers)
+          </span>
+          <span className="text-lg font-bold tabular-nums whitespace-nowrap">
+            ৳ {formatBDT(leaderTotals.totalAmount + trainerTotals.totalAmount)}
+          </span>
+        </div>
       )}
 
       {/* ========================================================

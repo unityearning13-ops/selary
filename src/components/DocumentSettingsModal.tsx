@@ -110,6 +110,67 @@ export const DocumentSettingsModal: React.FC<DocumentSettingsModalProps> = ({
 
           <div>
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1">
+              Company Logo (গোল লোগো / Circular Logo URL বা আপলোড)
+            </label>
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-full border-2 border-slate-300 bg-slate-100 flex items-center justify-center overflow-hidden shrink-0 shadow-xs">
+                {formData.companyLogoUrl ? (
+                  <img
+                    src={formData.companyLogoUrl}
+                    alt="Company Logo Preview"
+                    className="w-full h-full object-cover rounded-full"
+                    onError={(e) => {
+                      (e.target as HTMLElement).style.display = 'none';
+                    }}
+                  />
+                ) : (
+                  <span className="text-[10px] font-bold text-slate-500 uppercase">UE</span>
+                )}
+              </div>
+
+              <div className="flex-1 space-y-1.5">
+                <input
+                  type="url"
+                  placeholder="https://example.com/logo.png বা ইমেজ লিঙ্ক দিন"
+                  value={formData.companyLogoUrl || ''}
+                  onChange={(e) => setFormData({ ...formData, companyLogoUrl: e.target.value })}
+                  className="w-full min-h-[38px] px-3 py-1 text-xs rounded-lg border border-slate-300 focus:outline-hidden focus:border-[#0F2942]"
+                />
+                <div className="flex items-center gap-2">
+                  <label className="cursor-pointer inline-flex items-center gap-1 px-3 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold border border-slate-300 transition-colors">
+                    <span>ফাইল আপলোড করুন</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          const reader = new FileReader();
+                          reader.onload = (uploadEvent) => {
+                            setFormData({ ...formData, companyLogoUrl: uploadEvent.target?.result as string });
+                          };
+                          reader.readAsDataURL(file);
+                        }
+                      }}
+                    />
+                  </label>
+                  {formData.companyLogoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, companyLogoUrl: '' })}
+                      className="cursor-pointer text-xs font-semibold text-rose-600 hover:text-rose-800 px-2 py-1"
+                    >
+                      রিমুভ লোগো
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide mb-1">
               Authorized Administrator Name
             </label>
             <div className="relative">

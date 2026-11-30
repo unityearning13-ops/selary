@@ -43,4 +43,5 @@ export const INITIAL_METADATA: SalarySheetMetadata = {
   adminRole: 'ADMIN',
   verificationStatus: 'VERIFIED',
   customNotes: 'Automated Official Payroll Disbursement Record',
+  companyLogoUrl: '',
 };

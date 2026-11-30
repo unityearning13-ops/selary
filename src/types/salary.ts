@@ -32,6 +32,7 @@ export interface SalarySheetMetadata {
   adminRole: string;
   verificationStatus: string;
   customNotes?: string;
+  companyLogoUrl?: string;
 }
 
 export interface RankingItem {

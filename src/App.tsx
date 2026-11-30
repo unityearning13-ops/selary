@@ -696,6 +696,7 @@ export default function App() {
                     sectionFilter={salaryPreviewFilter}
                     variant={salarySheetStyle}
                     companyName={metadata.companyName}
+                    companyLogoUrl={metadata.companyLogoUrl}
                     documentTitle={
                       salaryPreviewFilter === 'leaders'
                         ? 'SALARY SHEET — TEAM LEADERS'
@@ -963,6 +964,7 @@ export default function App() {
           teamLeaders={teamLeaders}
           teamTrainers={teamTrainers}
           companyName={metadata.companyName}
+          companyLogoUrl={metadata.companyLogoUrl}
           documentTitle={metadata.documentTitle}
           periodMonth={metadata.periodMonth}
           adminName={metadata.adminName}
@@ -977,6 +979,7 @@ export default function App() {
           teamLeaders={teamLeaders}
           teamTrainers={teamTrainers}
           companyName={metadata.companyName}
+          companyLogoUrl={metadata.companyLogoUrl}
           documentTitle="SALARY SHEET — TEAM LEADERS"
           periodMonth={metadata.periodMonth}
           adminName={metadata.adminName}
@@ -991,6 +994,7 @@ export default function App() {
           teamLeaders={teamLeaders}
           teamTrainers={teamTrainers}
           companyName={metadata.companyName}
+          companyLogoUrl={metadata.companyLogoUrl}
           documentTitle="SALARY SHEET — TEAM TRAINERS"
           periodMonth={metadata.periodMonth}
           adminName={metadata.adminName}
@@ -1006,6 +1010,7 @@ export default function App() {
           teamLeaders={teamLeaders}
           teamTrainers={teamTrainers}
           companyName={metadata.companyName}
+          companyLogoUrl={metadata.companyLogoUrl}
           documentTitle={
             salaryPreviewFilter === 'leaders'
               ? 'SALARY SHEET — TEAM LEADERS'
@@ -1028,6 +1033,7 @@ export default function App() {
           teamLeaders={teamLeaders}
           teamTrainers={teamTrainers}
           companyName={metadata.companyName}
+          companyLogoUrl={metadata.companyLogoUrl}
           documentTitle={metadata.documentTitle}
           periodMonth={metadata.periodMonth}
           adminName={metadata.adminName}
@@ -1043,6 +1049,7 @@ export default function App() {
           teamLeaders={teamLeaders}
           teamTrainers={teamTrainers}
           companyName={metadata.companyName}
+          companyLogoUrl={metadata.companyLogoUrl}
           documentTitle="SALARY SHEET — TEAM LEADERS"
           periodMonth={metadata.periodMonth}
           adminName={metadata.adminName}
@@ -1058,6 +1065,7 @@ export default function App() {
           teamLeaders={teamLeaders}
           teamTrainers={teamTrainers}
           companyName={metadata.companyName}
+          companyLogoUrl={metadata.companyLogoUrl}
           documentTitle="SALARY SHEET — TEAM TRAINERS"
           periodMonth={metadata.periodMonth}
           adminName={metadata.adminName}

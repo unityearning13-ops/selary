@@ -25,6 +25,7 @@ interface OfficialSalaryDocumentProps {
   generatedTime?: string;
   sectionFilter?: 'all' | 'leaders' | 'trainers';
   variant?: 'official' | 'compact';
+  companyLogoUrl?: string;
 }
 
 const EXCEL_COL_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
@@ -42,6 +43,7 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
   generatedTime,
   sectionFilter = 'all',
   variant = 'official',
+  companyLogoUrl,
 }) => {
   // 1. Filter and Sort Team Leaders (Strict serial by Convert + Balance Descending)
   const processedLeaders = React.useMemo(() => {
@@ -111,7 +113,12 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
         }}
       >
         {/* Centered Minimal Header (Screenshot Style) */}
-        <div className="text-center pb-3 mb-3.5" style={{ borderBottom: '1px solid #E2E8F0' }}>
+        <div className="text-center pb-3 mb-3.5 flex flex-col items-center justify-center" style={{ borderBottom: '1px solid #E2E8F0' }}>
+          {companyLogoUrl ? (
+            <div className="w-12 h-12 rounded-full border border-slate-300 overflow-hidden mb-2 bg-slate-50 flex items-center justify-center shadow-xs">
+              <img src={companyLogoUrl} alt="Company Logo" className="w-full h-full object-cover rounded-full" />
+            </div>
+          ) : null}
           <h1
             className="text-[15px] font-bold uppercase whitespace-nowrap"
             style={{ color: '#1E293B', lineHeight: 1.35, letterSpacing: '0.02em' }}
@@ -384,18 +391,24 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
       {/* Executive Corporate Letterhead */}
       <div className="pb-5 mb-6" style={{ borderBottom: '1.5px solid #CBD5E1' }}>
         <div className="flex flex-row items-center justify-between gap-6">
-          {/* Left: Monogram & Organization Name (Single clean line, no extra subtitle) */}
+          {/* Left: Monogram/Logo & Organization Name */}
           <div className="flex items-center gap-3.5 min-w-0">
-            <div
-              className="w-11 h-11 rounded-md flex items-center justify-center font-bold text-base shrink-0"
-              style={{
-                backgroundColor: '#0F2942',
-                color: '#FFFFFF',
-                border: '1px solid #1E3A5F',
-              }}
-            >
-              UE
-            </div>
+            {companyLogoUrl ? (
+              <div className="w-11 h-11 rounded-full border border-slate-300 overflow-hidden shrink-0 bg-slate-50 flex items-center justify-center shadow-xs">
+                <img src={companyLogoUrl} alt="Company Logo" className="w-full h-full object-cover rounded-full" />
+              </div>
+            ) : (
+              <div
+                className="w-11 h-11 rounded-md flex items-center justify-center font-bold text-base shrink-0"
+                style={{
+                  backgroundColor: '#0F2942',
+                  color: '#FFFFFF',
+                  border: '1px solid #1E3A5F',
+                }}
+              >
+                UE
+              </div>
+            )}
             <h1
               className="text-[20px] font-bold uppercase whitespace-nowrap"
               style={{ color: '#0F172A', lineHeight: 1.35, letterSpacing: '0.01em' }}

@@ -107,6 +107,7 @@ export default function App() {
   const [isDownloadingImage, setIsDownloadingImage] = useState(false);
   const [salaryPreviewFilter, setSalaryPreviewFilter] = useState<'all' | 'leaders' | 'trainers'>('all');
   const [salarySheetStyle, setSalarySheetStyle] = useState<'official' | 'compact'>('official');
+  const [isSheetInlineEditable, setIsSheetInlineEditable] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isRulesOpen, setIsRulesOpen] = useState(false);
   const [isAllClearOpen, setIsAllClearOpen] = useState(false);
@@ -662,6 +663,23 @@ export default function App() {
 
                 <button
                   type="button"
+                  onClick={() => {
+                    setViewMode('preview');
+                    setIsSheetInlineEditable(!isSheetInlineEditable);
+                  }}
+                  className={`cursor-pointer inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap ${
+                    isSheetInlineEditable
+                      ? 'bg-emerald-600 text-white border-emerald-600'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  }`}
+                  title="Directly edit salary sheet rows and values inline"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>{isSheetInlineEditable ? 'Inline Edit: ON' : 'Edit on Sheet'}</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => setViewMode('editor')}
                   className="cursor-pointer inline-flex items-center gap-1.5 px-3 min-h-[38px] rounded-lg text-xs font-semibold text-[#0F2942] hover:bg-slate-100 bg-white border border-slate-200 transition-colors whitespace-nowrap"
                 >
@@ -697,6 +715,9 @@ export default function App() {
                     variant={salarySheetStyle}
                     companyName={metadata.companyName}
                     companyLogoUrl={metadata.companyLogoUrl}
+                    isEditable={isSheetInlineEditable}
+                    onUpdateTeamLeaders={setTeamLeaders}
+                    onUpdateTeamTrainers={setTeamTrainers}
                     documentTitle={
                       salaryPreviewFilter === 'leaders'
                         ? 'SALARY SHEET — TEAM LEADERS'

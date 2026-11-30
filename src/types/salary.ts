@@ -9,6 +9,8 @@ export interface Employee {
   incentive: number | '';
   isIncentiveOverridden?: boolean;
   fine: number | '';
+  customTotalAmount?: number | '';
+  isTotalOverridden?: boolean;
 }
 
 export type EmployeeRole = 'leader' | 'trainer';

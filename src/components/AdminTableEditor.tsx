@@ -5,6 +5,7 @@ import {
   RATE_TEAM_TRAINER,
   getEmployeeBalance,
   calculateAutoIncentive,
+  getEmployeeIncentive,
   getEmployeeTotalAmount,
   formatBDT,
   parseNumber,
@@ -84,6 +85,14 @@ export const AdminTableEditor: React.FC<AdminTableEditorProps> = ({
       }
     } else if (field === 'fine') {
       currentEmp.fine = value === '' ? '' : Math.max(0, Number(value));
+    } else if (field === 'customTotalAmount') {
+      if (value === '') {
+        currentEmp.customTotalAmount = '';
+        currentEmp.isTotalOverridden = false;
+      } else {
+        currentEmp.customTotalAmount = Math.max(0, Number(value));
+        currentEmp.isTotalOverridden = true;
+      }
     }
 
     updated[index] = currentEmp;
@@ -105,6 +114,15 @@ export const AdminTableEditor: React.FC<AdminTableEditorProps> = ({
     const currentEmp = { ...updated[index] };
     currentEmp.incentive = calculateAutoIncentive(currentEmp.convert, currentEmp.target, role);
     currentEmp.isIncentiveOverridden = false;
+    updated[index] = currentEmp;
+    onUpdateEmployees(updated);
+  };
+
+  const handleResetTotalToAuto = (index: number) => {
+    const updated = [...employees];
+    const currentEmp = { ...updated[index] };
+    currentEmp.customTotalAmount = '';
+    currentEmp.isTotalOverridden = false;
     updated[index] = currentEmp;
     onUpdateEmployees(updated);
   };
@@ -321,6 +339,7 @@ export const AdminTableEditor: React.FC<AdminTableEditorProps> = ({
             const targetVal = parseNumber(emp.target);
             const isTargetMet = targetVal > 0 && convVal >= targetVal;
             const totalAmount = getEmployeeTotalAmount(emp, effectiveRate, role);
+            const autoCalculatedTotal = getEmployeeBalance(emp, effectiveRate) + parseNumber(emp.bonus) + getEmployeeIncentive(emp, role) - parseNumber(emp.fine);
 
             return (
               <div key={emp.id || `m-emp-${index}`} className="p-3.5 space-y-3 bg-white">
@@ -470,12 +489,38 @@ export const AdminTableEditor: React.FC<AdminTableEditorProps> = ({
                   </div>
                 </div>
 
-                {/* Card Footer: Net Total */}
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-500">Net Total Payable</span>
-                  <span className="text-base font-extrabold font-mono tabular-nums text-[#14532D]">
-                    ৳ {formatBDT(totalAmount)}
-                  </span>
+                {/* Card Footer: Net Total Editable */}
+                <div className="pt-3 border-t border-slate-100 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-slate-700">
+                      Total Amount {emp.isTotalOverridden ? '(Manual)' : '(Auto)'}
+                    </span>
+                    {emp.isTotalOverridden && (
+                      <button
+                        type="button"
+                        onClick={() => handleResetTotalToAuto(index)}
+                        className="cursor-pointer text-[10px] font-semibold text-[#0F2942] underline"
+                      >
+                        Reset to Auto
+                      </button>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#0E7490]">৳</span>
+                    <input
+                      type="number"
+                      min="0"
+                      value={emp.customTotalAmount === 0 || emp.customTotalAmount === '' ? '' : emp.customTotalAmount}
+                      onFocus={(e) => e.target.select()}
+                      onChange={(e) => handleFieldChange(index, 'customTotalAmount', e.target.value)}
+                      placeholder={String(autoCalculatedTotal)}
+                      className={`w-full min-h-[44px] pl-7 pr-3 py-1.5 text-sm font-extrabold tabular-nums rounded-lg border ${
+                        emp.isTotalOverridden
+                          ? 'border-amber-400 bg-amber-50 text-amber-950'
+                          : 'border-cyan-300 bg-cyan-50/70 text-cyan-950 focus:outline-none focus:ring-2 focus:ring-[#0E7490]'
+                      }`}
+                    />
+                  </div>
                 </div>
               </div>
             );
@@ -498,7 +543,7 @@ export const AdminTableEditor: React.FC<AdminTableEditorProps> = ({
               <th className="py-1 px-2 border-r border-slate-300 w-24">F</th>
               <th className="py-1 px-2 border-r border-slate-300 w-28">G</th>
               <th className="py-1 px-2 border-r border-slate-300 w-24 text-rose-700">H</th>
-              <th className="py-1 px-3 border-r border-slate-300 w-32 text-[#14532D]">I</th>
+              <th className="py-1 px-3 border-r border-slate-300 w-32 text-[#0E7490]">I</th>
               <th className="py-1 px-1 w-12"></th>
             </tr>
 
@@ -527,7 +572,7 @@ export const AdminTableEditor: React.FC<AdminTableEditorProps> = ({
               <th className="py-2.5 px-2 w-24 text-center border border-slate-400 bg-[#991B1B] text-white">
                 FINE <span className="block text-[9.5px] font-normal text-rose-200">(− Penalty)</span>
               </th>
-              <th className="py-2.5 px-3 w-32 text-right border border-slate-400 bg-[#065F46] text-white">
+              <th className="py-2.5 px-3 w-32 text-right border border-slate-400 bg-[#0E7490] text-white">
                 TOTAL
               </th>
               <th className="py-2.5 px-1 w-12 text-center border border-slate-400 bg-[#0F172A] text-white">
@@ -581,6 +626,7 @@ export const AdminTableEditor: React.FC<AdminTableEditorProps> = ({
                 const targetVal = parseNumber(emp.target);
                 const isTargetMet = targetVal > 0 && convVal >= targetVal;
                 const totalAmount = getEmployeeTotalAmount(emp, effectiveRate, role);
+                const autoCalculatedTotal = getEmployeeBalance(emp, effectiveRate) + parseNumber(emp.bonus) + getEmployeeIncentive(emp, role) - parseNumber(emp.fine);
 
                 return (
                   <tr key={emp.id || `emp-${index}`} className="hover:bg-slate-50/80 transition-colors">
@@ -724,8 +770,35 @@ export const AdminTableEditor: React.FC<AdminTableEditorProps> = ({
                       />
                     </td>
 
-                    <td className="py-2 px-3 text-right border border-slate-300 font-extrabold text-[#064E3B] tabular-nums font-mono bg-[#ECFDF5] text-sm">
-                      ৳ {formatBDT(totalAmount)}
+                    <td className="p-1.5 border border-slate-300 bg-[#ECFEFF]">
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="number"
+                          min="0"
+                          value={emp.customTotalAmount === 0 || emp.customTotalAmount === '' ? '' : emp.customTotalAmount}
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) => handleFieldChange(index, 'customTotalAmount', e.target.value)}
+                          placeholder={String(autoCalculatedTotal)}
+                          className={`w-full px-2 py-1.5 text-xs font-extrabold text-right tabular-nums rounded border ${
+                            emp.isTotalOverridden
+                              ? 'border-amber-500 bg-amber-50 text-amber-950'
+                              : 'border-cyan-300 bg-white text-cyan-950 focus:outline-none focus:border-[#0E7490]'
+                          }`}
+                        />
+                        {emp.isTotalOverridden && (
+                          <button
+                            type="button"
+                            title="Reset to formula auto calculation"
+                            onClick={() => handleResetTotalToAuto(index)}
+                            className="cursor-pointer p-1 text-amber-700 hover:text-amber-900 rounded"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-[#0E7490] mt-0.5 px-1 font-semibold tabular-nums">
+                        {emp.isTotalOverridden ? 'Manual Total' : `Auto: ৳${autoCalculatedTotal}`}
+                      </div>
                     </td>
 
                     <td className="py-2 px-1 text-center border border-slate-300 bg-slate-50">

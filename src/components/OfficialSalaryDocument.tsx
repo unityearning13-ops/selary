@@ -6,11 +6,12 @@ import {
   getEmployeeBalance,
   getEmployeeIncentive,
   getEmployeeTotalAmount,
-  calculateSectionTotals,
+  calculateAutoIncentive,
   formatBDT,
   parseNumber,
 } from '../utils/calculations';
 import { AdminVerification } from './AdminVerification';
+import { Plus, Trash2, RotateCcw } from 'lucide-react';
 
 interface OfficialSalaryDocumentProps {
   id?: string;
@@ -26,6 +27,9 @@ interface OfficialSalaryDocumentProps {
   sectionFilter?: 'all' | 'leaders' | 'trainers';
   variant?: 'official' | 'compact';
   companyLogoUrl?: string;
+  isEditable?: boolean;
+  onUpdateTeamLeaders?: (leaders: Employee[]) => void;
+  onUpdateTeamTrainers?: (trainers: Employee[]) => void;
 }
 
 const EXCEL_COL_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
@@ -44,48 +48,152 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
   sectionFilter = 'all',
   variant = 'official',
   companyLogoUrl,
+  isEditable = false,
+  onUpdateTeamLeaders,
+  onUpdateTeamTrainers,
 }) => {
+  const handleEmployeeFieldChange = (
+    role: 'leader' | 'trainer',
+    index: number,
+    field: keyof Employee | 'totalAmount',
+    value: string | number
+  ) => {
+    const list = role === 'leader' ? [...teamLeaders] : [...teamTrainers];
+    const emp = { ...list[index] };
+    const effectiveRate = role === 'leader' ? RATE_TEAM_LEADER : RATE_TEAM_TRAINER;
+
+    if (field === 'name') {
+      emp.name = String(value);
+    } else if (field === 'convert') {
+      emp.convert = value === '' ? '' : Math.max(0, Number(value));
+      if (!emp.isBalanceOverridden) {
+        const conv = parseNumber(emp.convert);
+        emp.balance = conv === 0 ? '' : conv * effectiveRate;
+      }
+      if (!emp.isIncentiveOverridden) {
+        emp.incentive = calculateAutoIncentive(emp.convert, emp.target, role);
+      }
+    } else if (field === 'balance') {
+      if (value === '') {
+        emp.balance = '';
+        emp.isBalanceOverridden = false;
+      } else {
+        emp.balance = Math.max(0, Number(value));
+        emp.isBalanceOverridden = true;
+      }
+    } else if (field === 'target') {
+      emp.target = value === '' ? '' : Math.max(0, Number(value));
+      if (!emp.isIncentiveOverridden) {
+        emp.incentive = calculateAutoIncentive(emp.convert, emp.target, role);
+      }
+    } else if (field === 'bonus') {
+      emp.bonus = value === '' ? '' : Math.max(0, Number(value));
+    } else if (field === 'incentive') {
+      if (value === '') {
+        emp.incentive = '';
+        emp.isIncentiveOverridden = false;
+        emp.incentive = calculateAutoIncentive(emp.convert, emp.target, role);
+      } else {
+        emp.incentive = Math.max(0, Number(value));
+        emp.isIncentiveOverridden = true;
+      }
+    } else if (field === 'fine') {
+      emp.fine = value === '' ? '' : Math.max(0, Number(value));
+    } else if (field === 'totalAmount' || field === 'customTotalAmount') {
+      if (value === '') {
+        emp.customTotalAmount = '';
+        emp.isTotalOverridden = false;
+      } else {
+        emp.customTotalAmount = Math.max(0, Number(value));
+        emp.isTotalOverridden = true;
+      }
+    }
+
+    list[index] = emp;
+    if (role === 'leader' && onUpdateTeamLeaders) {
+      onUpdateTeamLeaders(list);
+    } else if (role === 'trainer' && onUpdateTeamTrainers) {
+      onUpdateTeamTrainers(list);
+    }
+  };
+
+  const handleResetTotal = (role: 'leader' | 'trainer', index: number) => {
+    const list = role === 'leader' ? [...teamLeaders] : [...teamTrainers];
+    const emp: Employee = { ...list[index], customTotalAmount: '', isTotalOverridden: false };
+    list[index] = emp;
+    if (role === 'leader' && onUpdateTeamLeaders) {
+      onUpdateTeamLeaders(list);
+    } else if (role === 'trainer' && onUpdateTeamTrainers) {
+      onUpdateTeamTrainers(list);
+    }
+  };
+
+  const handleAddRow = (role: 'leader' | 'trainer') => {
+    const list = role === 'leader' ? [...teamLeaders] : [...teamTrainers];
+    const newEmp: Employee = {
+      id: `${role}-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+      name: '',
+      convert: '',
+      balance: '',
+      target: '',
+      bonus: '',
+      incentive: '',
+      fine: '',
+      isBalanceOverridden: false,
+    };
+    list.push(newEmp);
+    if (role === 'leader' && onUpdateTeamLeaders) {
+      onUpdateTeamLeaders(list);
+    } else if (role === 'trainer' && onUpdateTeamTrainers) {
+      onUpdateTeamTrainers(list);
+    }
+  };
+
+  const handleDeleteRow = (role: 'leader' | 'trainer', index: number) => {
+    const list = role === 'leader' ? [...teamLeaders] : [...teamTrainers];
+    list.splice(index, 1);
+    if (role === 'leader' && onUpdateTeamLeaders) {
+      onUpdateTeamLeaders(list);
+    } else if (role === 'trainer' && onUpdateTeamTrainers) {
+      onUpdateTeamTrainers(list);
+    }
+  };
+
   // 1. Filter and Sort Team Leaders (Strict serial by Convert + Balance Descending)
   const processedLeaders = React.useMemo(() => {
     return teamLeaders
-      .filter((emp) => {
+      .map((emp, originalIndex) => ({ emp, originalIndex }))
+      .filter(({ emp }) => {
+        if (isEditable) return true;
         const bal = getEmployeeBalance(emp, RATE_TEAM_LEADER);
         return bal > 0 && emp.name && emp.name.trim() !== '';
       })
       .sort((a, b) => {
-        const convA = parseNumber(a.convert);
-        const convB = parseNumber(b.convert);
-        const balA = getEmployeeBalance(a, RATE_TEAM_LEADER);
-        const balB = getEmployeeBalance(b, RATE_TEAM_LEADER);
+        const convA = parseNumber(a.emp.convert);
+        const convB = parseNumber(b.emp.convert);
+        const balA = getEmployeeBalance(a.emp, RATE_TEAM_LEADER);
+        const balB = getEmployeeBalance(b.emp, RATE_TEAM_LEADER);
         return convB + balB - (convA + balA);
       });
-  }, [teamLeaders]);
+  }, [teamLeaders, isEditable]);
 
   // 2. Filter and Sort Team Trainers (Strict serial by Convert + Balance Descending)
   const processedTrainers = React.useMemo(() => {
     return teamTrainers
-      .filter((emp) => {
+      .map((emp, originalIndex) => ({ emp, originalIndex }))
+      .filter(({ emp }) => {
+        if (isEditable) return true;
         const bal = getEmployeeBalance(emp, RATE_TEAM_TRAINER);
         return bal > 0 && emp.name && emp.name.trim() !== '';
       })
       .sort((a, b) => {
-        const convA = parseNumber(a.convert);
-        const convB = parseNumber(b.convert);
-        const balA = getEmployeeBalance(a, RATE_TEAM_TRAINER);
-        const balB = getEmployeeBalance(b, RATE_TEAM_TRAINER);
+        const convA = parseNumber(a.emp.convert);
+        const convB = parseNumber(b.emp.convert);
+        const balA = getEmployeeBalance(a.emp, RATE_TEAM_TRAINER);
+        const balB = getEmployeeBalance(b.emp, RATE_TEAM_TRAINER);
         return convB + balB - (convA + balA);
       });
-  }, [teamTrainers]);
-
-  const leaderTotals = React.useMemo(
-    () => calculateSectionTotals(processedLeaders, RATE_TEAM_LEADER, 'leader'),
-    [processedLeaders]
-  );
-
-  const trainerTotals = React.useMemo(
-    () => calculateSectionTotals(processedTrainers, RATE_TEAM_TRAINER, 'trainer'),
-    [processedTrainers]
-  );
+  }, [teamTrainers, isEditable]);
 
   const resolvedDocTitle =
     sectionFilter === 'leaders'
@@ -180,7 +288,7 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  processedLeaders.map((emp, index) => {
+                  processedLeaders.map(({ emp, originalIndex }, index) => {
                     const balance = getEmployeeBalance(emp, RATE_TEAM_LEADER);
                     const incentiveVal = getEmployeeIncentive(emp, 'leader');
                     const totalAmount = getEmployeeTotalAmount(emp, RATE_TEAM_LEADER, 'leader');
@@ -193,28 +301,135 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
                           {index + 1}
                         </td>
                         <td className="py-1.5 px-2.5 font-semibold uppercase whitespace-nowrap" style={{ color: '#111827', border: '1px solid #E2E8F0' }}>
-                          {emp.name}
+                          {isEditable ? (
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="text"
+                                value={emp.name}
+                                onChange={(e) => handleEmployeeFieldChange('leader', originalIndex, 'name', e.target.value)}
+                                placeholder="NAME"
+                                className="w-full px-1.5 py-0.5 text-xs border border-slate-400 rounded uppercase font-bold bg-white text-slate-900"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteRow('leader', originalIndex)}
+                                className="text-rose-600 hover:text-rose-800 p-0.5 shrink-0"
+                                title="Delete row"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            emp.name
+                          )}
                         </td>
                         <td className="py-1.5 px-2 text-center tabular-nums font-semibold" style={{ color: '#1E293B', border: '1px solid #E2E8F0' }}>
-                          {emp.convert === '' ? 0 : emp.convert}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.convert === 0 || emp.convert === '' ? '' : emp.convert}
+                              onChange={(e) => handleEmployeeFieldChange('leader', originalIndex, 'convert', e.target.value)}
+                              className="w-16 px-1 py-0.5 text-xs text-center border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            emp.convert === '' ? 0 : emp.convert
+                          )}
                         </td>
                         <td className="py-1.5 px-2.5 text-right tabular-nums" style={{ color: '#1E293B', border: '1px solid #E2E8F0' }}>
-                          {formatBDT(balance)}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.balance === 0 || emp.balance === '' ? '' : emp.balance}
+                              onChange={(e) => handleEmployeeFieldChange('leader', originalIndex, 'balance', e.target.value)}
+                              className="w-20 px-1 py-0.5 text-xs text-right border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            formatBDT(balance)
+                          )}
                         </td>
                         <td className="py-1.5 px-2 text-center tabular-nums" style={{ color: '#64748B', border: '1px solid #E2E8F0' }}>
-                          {emp.target === '' ? '—' : emp.target}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.target === 0 || emp.target === '' ? '' : emp.target}
+                              onChange={(e) => handleEmployeeFieldChange('leader', originalIndex, 'target', e.target.value)}
+                              className="w-14 px-1 py-0.5 text-xs text-center border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            emp.target === '' ? '—' : emp.target
+                          )}
                         </td>
                         <td className="py-1.5 px-2 text-center tabular-nums" style={{ color: bonusVal > 0 ? '#1E293B' : '#94A3B8', border: '1px solid #E2E8F0' }}>
-                          {bonusVal > 0 ? formatBDT(bonusVal) : 'NO'}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.bonus === 0 || emp.bonus === '' ? '' : emp.bonus}
+                              onChange={(e) => handleEmployeeFieldChange('leader', originalIndex, 'bonus', e.target.value)}
+                              className="w-14 px-1 py-0.5 text-xs text-center border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            bonusVal > 0 ? formatBDT(bonusVal) : 'NO'
+                          )}
                         </td>
                         <td className="py-1.5 px-2.5 text-right tabular-nums" style={{ color: incentiveVal > 0 ? '#1E293B' : '#94A3B8', border: '1px solid #E2E8F0' }}>
-                          {incentiveVal === 0 ? '—' : formatBDT(incentiveVal)}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.incentive === 0 || emp.incentive === '' ? '' : emp.incentive}
+                              onChange={(e) => handleEmployeeFieldChange('leader', originalIndex, 'incentive', e.target.value)}
+                              className="w-18 px-1 py-0.5 text-xs text-right border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            incentiveVal === 0 ? '—' : formatBDT(incentiveVal)
+                          )}
                         </td>
                         <td className="py-1.5 px-2 text-center tabular-nums" style={{ color: fineVal > 0 ? '#1E293B' : '#94A3B8', border: '1px solid #E2E8F0' }}>
-                          {fineVal > 0 ? `-${formatBDT(fineVal)}` : '0'}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.fine === 0 || emp.fine === '' ? '' : emp.fine}
+                              onChange={(e) => handleEmployeeFieldChange('leader', originalIndex, 'fine', e.target.value)}
+                              className="w-14 px-1 py-0.5 text-xs text-center border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            fineVal > 0 ? `-${formatBDT(fineVal)}` : '0'
+                          )}
                         </td>
-                        <td className="py-1.5 px-3 text-right font-bold tabular-nums whitespace-nowrap" style={{ color: '#111827', border: '1px solid #E2E8F0' }}>
-                          ৳ {formatBDT(totalAmount)}
+                        <td className="py-1.5 px-3 text-right font-bold tabular-nums whitespace-nowrap" style={{ color: '#111827', border: '1px solid #E2E8F0', backgroundColor: '#FFFFFF' }}>
+                          {isEditable ? (
+                            <div className="inline-flex items-center gap-1 justify-end">
+                              <input
+                                type="number"
+                                min="0"
+                                value={emp.isTotalOverridden ? (emp.customTotalAmount ?? '') : totalAmount === 0 ? '' : totalAmount}
+                                onChange={(e) => handleEmployeeFieldChange('leader', originalIndex, 'customTotalAmount', e.target.value)}
+                                placeholder={String(totalAmount)}
+                                className={`w-22 px-1 py-0.5 text-xs text-right border rounded font-extrabold ${
+                                  emp.isTotalOverridden
+                                    ? 'border-amber-500 bg-amber-50 text-amber-950'
+                                    : 'border-slate-400 bg-white text-[#0F2942]'
+                                }`}
+                              />
+                              {emp.isTotalOverridden && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleResetTotal('leader', originalIndex)}
+                                  title="Reset to Auto"
+                                  className="cursor-pointer text-amber-700 hover:text-amber-950 p-0.5"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            `৳ ${formatBDT(totalAmount)}`
+                          )}
                         </td>
                       </tr>
                     );
@@ -222,6 +437,18 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
                 )}
               </tbody>
             </table>
+            {isEditable && (
+              <div className="p-2 bg-slate-100 border border-slate-300 mt-1 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => handleAddRow('leader')}
+                  className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0F2942] text-white text-xs font-semibold rounded shadow-xs hover:bg-[#173A5C]"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>+ Add Leader Row</span>
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -272,7 +499,7 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  processedTrainers.map((emp, index) => {
+                  processedTrainers.map(({ emp, originalIndex }, index) => {
                     const balance = getEmployeeBalance(emp, RATE_TEAM_TRAINER);
                     const incentiveVal = getEmployeeIncentive(emp, 'trainer');
                     const totalAmount = getEmployeeTotalAmount(emp, RATE_TEAM_TRAINER, 'trainer');
@@ -285,70 +512,154 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
                           {index + 1}
                         </td>
                         <td className="py-1.5 px-2.5 font-semibold uppercase whitespace-nowrap" style={{ color: '#111827', border: '1px solid #E2E8F0' }}>
-                          {emp.name}
+                          {isEditable ? (
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="text"
+                                value={emp.name}
+                                onChange={(e) => handleEmployeeFieldChange('trainer', originalIndex, 'name', e.target.value)}
+                                placeholder="NAME"
+                                className="w-full px-1.5 py-0.5 text-xs border border-slate-400 rounded uppercase font-bold bg-white text-slate-900"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteRow('trainer', originalIndex)}
+                                className="text-rose-600 hover:text-rose-800 p-0.5 shrink-0"
+                                title="Delete row"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            emp.name
+                          )}
                         </td>
                         <td className="py-1.5 px-2 text-center tabular-nums font-semibold" style={{ color: '#1E293B', border: '1px solid #E2E8F0' }}>
-                          {emp.convert === '' ? 0 : emp.convert}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.convert === 0 || emp.convert === '' ? '' : emp.convert}
+                              onChange={(e) => handleEmployeeFieldChange('trainer', originalIndex, 'convert', e.target.value)}
+                              className="w-16 px-1 py-0.5 text-xs text-center border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            emp.convert === '' ? 0 : emp.convert
+                          )}
                         </td>
                         <td className="py-1.5 px-2.5 text-right tabular-nums" style={{ color: '#1E293B', border: '1px solid #E2E8F0' }}>
-                          {formatBDT(balance)}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.balance === 0 || emp.balance === '' ? '' : emp.balance}
+                              onChange={(e) => handleEmployeeFieldChange('trainer', originalIndex, 'balance', e.target.value)}
+                              className="w-20 px-1 py-0.5 text-xs text-right border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            formatBDT(balance)
+                          )}
                         </td>
                         <td className="py-1.5 px-2 text-center tabular-nums" style={{ color: '#64748B', border: '1px solid #E2E8F0' }}>
-                          {emp.target === '' ? '—' : emp.target}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.target === 0 || emp.target === '' ? '' : emp.target}
+                              onChange={(e) => handleEmployeeFieldChange('trainer', originalIndex, 'target', e.target.value)}
+                              className="w-14 px-1 py-0.5 text-xs text-center border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            emp.target === '' ? '—' : emp.target
+                          )}
                         </td>
                         <td className="py-1.5 px-2 text-center tabular-nums" style={{ color: bonusVal > 0 ? '#1E293B' : '#94A3B8', border: '1px solid #E2E8F0' }}>
-                          {bonusVal > 0 ? formatBDT(bonusVal) : 'NO'}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.bonus === 0 || emp.bonus === '' ? '' : emp.bonus}
+                              onChange={(e) => handleEmployeeFieldChange('trainer', originalIndex, 'bonus', e.target.value)}
+                              className="w-14 px-1 py-0.5 text-xs text-center border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            bonusVal > 0 ? formatBDT(bonusVal) : 'NO'
+                          )}
                         </td>
                         <td className="py-1.5 px-2.5 text-right tabular-nums" style={{ color: incentiveVal > 0 ? '#1E293B' : '#94A3B8', border: '1px solid #E2E8F0' }}>
-                          {incentiveVal === 0 ? '—' : formatBDT(incentiveVal)}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.incentive === 0 || emp.incentive === '' ? '' : emp.incentive}
+                              onChange={(e) => handleEmployeeFieldChange('trainer', originalIndex, 'incentive', e.target.value)}
+                              className="w-18 px-1 py-0.5 text-xs text-right border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            incentiveVal === 0 ? '—' : formatBDT(incentiveVal)
+                          )}
                         </td>
                         <td className="py-1.5 px-2 text-center tabular-nums" style={{ color: fineVal > 0 ? '#1E293B' : '#94A3B8', border: '1px solid #E2E8F0' }}>
-                          {fineVal > 0 ? `-${formatBDT(fineVal)}` : '0'}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.fine === 0 || emp.fine === '' ? '' : emp.fine}
+                              onChange={(e) => handleEmployeeFieldChange('trainer', originalIndex, 'fine', e.target.value)}
+                              className="w-14 px-1 py-0.5 text-xs text-center border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            fineVal > 0 ? `-${formatBDT(fineVal)}` : '0'
+                          )}
                         </td>
-                        <td className="py-1.5 px-3 text-right font-bold tabular-nums whitespace-nowrap" style={{ color: '#111827', border: '1px solid #E2E8F0' }}>
-                          ৳ {formatBDT(totalAmount)}
+                        <td className="py-1.5 px-3 text-right font-bold tabular-nums whitespace-nowrap" style={{ color: '#111827', border: '1px solid #E2E8F0', backgroundColor: '#FFFFFF' }}>
+                          {isEditable ? (
+                            <div className="inline-flex items-center gap-1 justify-end">
+                              <input
+                                type="number"
+                                min="0"
+                                value={emp.isTotalOverridden ? (emp.customTotalAmount ?? '') : totalAmount === 0 ? '' : totalAmount}
+                                onChange={(e) => handleEmployeeFieldChange('trainer', originalIndex, 'customTotalAmount', e.target.value)}
+                                placeholder={String(totalAmount)}
+                                className={`w-22 px-1 py-0.5 text-xs text-right border rounded font-extrabold ${
+                                  emp.isTotalOverridden
+                                    ? 'border-amber-500 bg-amber-50 text-amber-950'
+                                    : 'border-slate-400 bg-white text-[#0F2942]'
+                                }`}
+                              />
+                              {emp.isTotalOverridden && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleResetTotal('trainer', originalIndex)}
+                                  title="Reset to Auto"
+                                  className="cursor-pointer text-amber-700 hover:text-amber-950 p-0.5"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            `৳ ${formatBDT(totalAmount)}`
+                          )}
                         </td>
                       </tr>
                     );
                   })
                 )}
               </tbody>
-
-              {processedTrainers.length > 0 && (
-                <tfoot>
-                  <tr className="text-[11.5px] font-bold" style={{ backgroundColor: '#F8FAFC', lineHeight: 1.35 }}>
-                    <td
-                      colSpan={2}
-                      className="py-1.5 px-2.5 text-right uppercase whitespace-nowrap"
-                      style={{ color: '#33475B', border: '1px solid #CBD5E1', borderTop: '1.5px solid #33475B' }}
-                    >
-                      Team Trainers Subtotal ({processedTrainers.length} Staff)
-                    </td>
-                    <td className="py-1.5 px-2 text-center tabular-nums" style={{ color: '#1E293B', border: '1px solid #CBD5E1', borderTop: '1.5px solid #33475B' }}>
-                      {Number.isInteger(trainerTotals.totalConvert)
-                        ? trainerTotals.totalConvert
-                        : trainerTotals.totalConvert.toFixed(2).replace(/\.00$/, '')}
-                    </td>
-                    <td className="py-1.5 px-2.5 text-right tabular-nums" style={{ color: '#1E293B', border: '1px solid #CBD5E1', borderTop: '1.5px solid #33475B' }}>
-                      {formatBDT(trainerTotals.totalBalance)}
-                    </td>
-                    <td className="py-1.5 px-2 text-center" style={{ color: '#64748B', border: '1px solid #CBD5E1', borderTop: '1.5px solid #33475B' }}>—</td>
-                    <td className="py-1.5 px-2 text-center tabular-nums" style={{ color: '#1E293B', border: '1px solid #CBD5E1', borderTop: '1.5px solid #33475B' }}>
-                      {formatBDT(trainerTotals.totalBonus)}
-                    </td>
-                    <td className="py-1.5 px-2.5 text-right tabular-nums" style={{ color: '#1E293B', border: '1px solid #CBD5E1', borderTop: '1.5px solid #33475B' }}>
-                      {formatBDT(trainerTotals.totalIncentive)}
-                    </td>
-                    <td className="py-1.5 px-2 text-center tabular-nums" style={{ color: '#1E293B', border: '1px solid #CBD5E1', borderTop: '1.5px solid #33475B' }}>
-                      {trainerTotals.totalFine > 0 ? `-${formatBDT(trainerTotals.totalFine)}` : '0'}
-                    </td>
-                    <td className="py-1.5 px-3 text-right tabular-nums whitespace-nowrap" style={{ color: '#111827', border: '1px solid #CBD5E1', borderTop: '1.5px solid #33475B' }}>
-                      ৳ {formatBDT(trainerTotals.totalAmount)}
-                    </td>
-                  </tr>
-                </tfoot>
-              )}
             </table>
+            {isEditable && (
+              <div className="p-2 bg-slate-100 border border-slate-300 mt-1 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => handleAddRow('trainer')}
+                  className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#14532D] text-white text-xs font-semibold rounded shadow-xs hover:bg-[#166534]"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>+ Add Trainer Row</span>
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -588,7 +899,7 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
                   </th>
                   <th
                     className="py-2.5 px-4 w-34 text-right whitespace-nowrap"
-                    style={{ backgroundColor: '#0F2942', color: '#FFFFFF', border: '1px solid #475569' }}
+                    style={{ backgroundColor: '#1E293B', color: '#FFFFFF', border: '1px solid #475569' }}
                   >
                     Total Amount
                   </th>
@@ -607,7 +918,7 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  processedLeaders.map((emp, index) => {
+                  processedLeaders.map(({ emp, originalIndex }, index) => {
                     const balance = getEmployeeBalance(emp, RATE_TEAM_LEADER);
                     const incentiveVal = getEmployeeIncentive(emp, 'leader');
                     const totalAmount = getEmployeeTotalAmount(emp, RATE_TEAM_LEADER, 'leader');
@@ -627,25 +938,75 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
                           className="py-2 px-3 font-bold uppercase whitespace-nowrap"
                           style={{ backgroundColor: rowBg, color: '#0F172A', border: '1px solid #CBD5E1' }}
                         >
-                          {emp.name}
+                          {isEditable ? (
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="text"
+                                value={emp.name}
+                                onChange={(e) => handleEmployeeFieldChange('leader', originalIndex, 'name', e.target.value)}
+                                placeholder="NAME"
+                                className="w-full px-1.5 py-1 text-xs border border-slate-400 rounded uppercase font-bold bg-white text-slate-900"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteRow('leader', originalIndex)}
+                                className="text-rose-600 hover:text-rose-800 p-0.5 shrink-0"
+                                title="Delete row"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            emp.name
+                          )}
                         </td>
                         <td
                           className="py-2 px-2.5 text-center font-bold tabular-nums"
                           style={{ backgroundColor: rowBg, color: '#0F2942', border: '1px solid #CBD5E1' }}
                         >
-                          {emp.convert === '' ? 0 : emp.convert}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.convert === 0 || emp.convert === '' ? '' : emp.convert}
+                              onChange={(e) => handleEmployeeFieldChange('leader', originalIndex, 'convert', e.target.value)}
+                              className="w-16 px-1 py-1 text-xs text-center border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            emp.convert === '' ? 0 : emp.convert
+                          )}
                         </td>
                         <td
                           className="py-2 px-3 text-right font-semibold tabular-nums"
                           style={{ backgroundColor: rowBg, color: '#1E293B', border: '1px solid #CBD5E1' }}
                         >
-                          {formatBDT(balance)}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.balance === 0 || emp.balance === '' ? '' : emp.balance}
+                              onChange={(e) => handleEmployeeFieldChange('leader', originalIndex, 'balance', e.target.value)}
+                              className="w-20 px-1 py-1 text-xs text-right border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            formatBDT(balance)
+                          )}
                         </td>
                         <td
                           className="py-2 px-2 text-center tabular-nums"
                           style={{ backgroundColor: rowBg, color: '#64748B', border: '1px solid #CBD5E1' }}
                         >
-                          {emp.target === '' ? '—' : emp.target}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.target === 0 || emp.target === '' ? '' : emp.target}
+                              onChange={(e) => handleEmployeeFieldChange('leader', originalIndex, 'target', e.target.value)}
+                              className="w-14 px-1 py-1 text-xs text-center border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            emp.target === '' ? '—' : emp.target
+                          )}
                         </td>
                         <td
                           className="py-2 px-2.5 text-center tabular-nums font-semibold"
@@ -655,7 +1016,17 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
                             border: '1px solid #CBD5E1',
                           }}
                         >
-                          {bonusVal > 0 ? formatBDT(bonusVal) : 'NO'}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.bonus === 0 || emp.bonus === '' ? '' : emp.bonus}
+                              onChange={(e) => handleEmployeeFieldChange('leader', originalIndex, 'bonus', e.target.value)}
+                              className="w-14 px-1 py-1 text-xs text-center border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            bonusVal > 0 ? formatBDT(bonusVal) : 'NO'
+                          )}
                         </td>
                         <td
                           className="py-2 px-3 text-right tabular-nums font-semibold"
@@ -665,7 +1036,17 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
                             border: '1px solid #CBD5E1',
                           }}
                         >
-                          {incentiveVal === 0 ? '—' : formatBDT(incentiveVal)}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.incentive === 0 || emp.incentive === '' ? '' : emp.incentive}
+                              onChange={(e) => handleEmployeeFieldChange('leader', originalIndex, 'incentive', e.target.value)}
+                              className="w-18 px-1 py-1 text-xs text-right border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            incentiveVal === 0 ? '—' : formatBDT(incentiveVal)
+                          )}
                         </td>
                         <td
                           className="py-2 px-2.5 text-center tabular-nums font-bold"
@@ -675,18 +1056,54 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
                             border: '1px solid #CBD5E1',
                           }}
                         >
-                          {fineVal > 0 ? `-${formatBDT(fineVal)}` : '0'}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.fine === 0 || emp.fine === '' ? '' : emp.fine}
+                              onChange={(e) => handleEmployeeFieldChange('leader', originalIndex, 'fine', e.target.value)}
+                              className="w-14 px-1 py-1 text-xs text-center border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            fineVal > 0 ? `-${formatBDT(fineVal)}` : '0'
+                          )}
                         </td>
                         <td
                           className="py-2 px-4 text-right font-bold tabular-nums text-[12.5px] whitespace-nowrap"
                           style={{
-                            backgroundColor: index % 2 === 0 ? '#F0FDF4' : '#ECFDF5',
-                            color: '#14532D',
+                            backgroundColor: rowBg,
+                            color: '#0F172A',
                             border: '1px solid #CBD5E1',
-                            borderLeft: '1.5px solid #94A3B8',
                           }}
                         >
-                          ৳ {formatBDT(totalAmount)}
+                          {isEditable ? (
+                            <div className="inline-flex items-center gap-1 justify-end">
+                              <input
+                                type="number"
+                                min="0"
+                                value={emp.isTotalOverridden ? (emp.customTotalAmount ?? '') : totalAmount === 0 ? '' : totalAmount}
+                                onChange={(e) => handleEmployeeFieldChange('leader', originalIndex, 'customTotalAmount', e.target.value)}
+                                placeholder={String(totalAmount)}
+                                className={`w-24 px-1.5 py-1 text-xs text-right border rounded font-extrabold ${
+                                  emp.isTotalOverridden
+                                    ? 'border-amber-500 bg-amber-50 text-amber-950'
+                                    : 'border-slate-400 bg-white text-[#0F2942]'
+                                }`}
+                              />
+                              {emp.isTotalOverridden && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleResetTotal('leader', originalIndex)}
+                                  title="Reset to Auto"
+                                  className="cursor-pointer text-amber-700 hover:text-amber-950 p-0.5"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            `৳ ${formatBDT(totalAmount)}`
+                          )}
                         </td>
                       </tr>
                     );
@@ -694,6 +1111,18 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
                 )}
               </tbody>
             </table>
+            {isEditable && (
+              <div className="p-2.5 bg-slate-100 border border-slate-300 mt-1 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => handleAddRow('leader')}
+                  className="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0F2942] text-white text-xs font-semibold rounded shadow-xs hover:bg-[#173A5C]"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>+ Add Leader Row</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -800,7 +1229,7 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
                   </th>
                   <th
                     className="py-2.5 px-4 w-34 text-right whitespace-nowrap"
-                    style={{ backgroundColor: '#14532D', color: '#FFFFFF', border: '1px solid #475569' }}
+                    style={{ backgroundColor: '#1E293B', color: '#FFFFFF', border: '1px solid #475569' }}
                   >
                     Total Amount
                   </th>
@@ -819,7 +1248,7 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  processedTrainers.map((emp, index) => {
+                  processedTrainers.map(({ emp, originalIndex }, index) => {
                     const balance = getEmployeeBalance(emp, RATE_TEAM_TRAINER);
                     const incentiveVal = getEmployeeIncentive(emp, 'trainer');
                     const totalAmount = getEmployeeTotalAmount(emp, RATE_TEAM_TRAINER, 'trainer');
@@ -839,25 +1268,75 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
                           className="py-2 px-3 font-bold uppercase whitespace-nowrap"
                           style={{ backgroundColor: rowBg, color: '#0F172A', border: '1px solid #CBD5E1' }}
                         >
-                          {emp.name}
+                          {isEditable ? (
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="text"
+                                value={emp.name}
+                                onChange={(e) => handleEmployeeFieldChange('trainer', originalIndex, 'name', e.target.value)}
+                                placeholder="NAME"
+                                className="w-full px-1.5 py-1 text-xs border border-slate-400 rounded uppercase font-bold bg-white text-slate-900"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteRow('trainer', originalIndex)}
+                                className="text-rose-600 hover:text-rose-800 p-0.5 shrink-0"
+                                title="Delete row"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            emp.name
+                          )}
                         </td>
                         <td
                           className="py-2 px-2.5 text-center font-bold tabular-nums"
                           style={{ backgroundColor: rowBg, color: '#14532D', border: '1px solid #CBD5E1' }}
                         >
-                          {emp.convert === '' ? 0 : emp.convert}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.convert === 0 || emp.convert === '' ? '' : emp.convert}
+                              onChange={(e) => handleEmployeeFieldChange('trainer', originalIndex, 'convert', e.target.value)}
+                              className="w-16 px-1 py-1 text-xs text-center border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            emp.convert === '' ? 0 : emp.convert
+                          )}
                         </td>
                         <td
                           className="py-2 px-3 text-right font-semibold tabular-nums"
                           style={{ backgroundColor: rowBg, color: '#1E293B', border: '1px solid #CBD5E1' }}
                         >
-                          {formatBDT(balance)}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.balance === 0 || emp.balance === '' ? '' : emp.balance}
+                              onChange={(e) => handleEmployeeFieldChange('trainer', originalIndex, 'balance', e.target.value)}
+                              className="w-20 px-1 py-1 text-xs text-right border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            formatBDT(balance)
+                          )}
                         </td>
                         <td
                           className="py-2 px-2 text-center tabular-nums"
                           style={{ backgroundColor: rowBg, color: '#64748B', border: '1px solid #CBD5E1' }}
                         >
-                          {emp.target === '' ? '—' : emp.target}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.target === 0 || emp.target === '' ? '' : emp.target}
+                              onChange={(e) => handleEmployeeFieldChange('trainer', originalIndex, 'target', e.target.value)}
+                              className="w-14 px-1 py-1 text-xs text-center border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            emp.target === '' ? '—' : emp.target
+                          )}
                         </td>
                         <td
                           className="py-2 px-2.5 text-center tabular-nums font-semibold"
@@ -867,7 +1346,17 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
                             border: '1px solid #CBD5E1',
                           }}
                         >
-                          {bonusVal > 0 ? formatBDT(bonusVal) : 'NO'}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.bonus === 0 || emp.bonus === '' ? '' : emp.bonus}
+                              onChange={(e) => handleEmployeeFieldChange('trainer', originalIndex, 'bonus', e.target.value)}
+                              className="w-14 px-1 py-1 text-xs text-center border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            bonusVal > 0 ? formatBDT(bonusVal) : 'NO'
+                          )}
                         </td>
                         <td
                           className="py-2 px-3 text-right tabular-nums font-semibold"
@@ -877,7 +1366,17 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
                             border: '1px solid #CBD5E1',
                           }}
                         >
-                          {incentiveVal === 0 ? '—' : formatBDT(incentiveVal)}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.incentive === 0 || emp.incentive === '' ? '' : emp.incentive}
+                              onChange={(e) => handleEmployeeFieldChange('trainer', originalIndex, 'incentive', e.target.value)}
+                              className="w-18 px-1 py-1 text-xs text-right border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            incentiveVal === 0 ? '—' : formatBDT(incentiveVal)
+                          )}
                         </td>
                         <td
                           className="py-2 px-2.5 text-center tabular-nums font-bold"
@@ -887,18 +1386,54 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
                             border: '1px solid #CBD5E1',
                           }}
                         >
-                          {fineVal > 0 ? `-${formatBDT(fineVal)}` : '0'}
+                          {isEditable ? (
+                            <input
+                              type="number"
+                              min="0"
+                              value={emp.fine === 0 || emp.fine === '' ? '' : emp.fine}
+                              onChange={(e) => handleEmployeeFieldChange('trainer', originalIndex, 'fine', e.target.value)}
+                              className="w-14 px-1 py-1 text-xs text-center border border-slate-400 rounded bg-white font-bold text-slate-900"
+                            />
+                          ) : (
+                            fineVal > 0 ? `-${formatBDT(fineVal)}` : '0'
+                          )}
                         </td>
                         <td
                           className="py-2 px-4 text-right font-bold tabular-nums text-[12.5px] whitespace-nowrap"
                           style={{
-                            backgroundColor: index % 2 === 0 ? '#F0FDF4' : '#ECFDF5',
-                            color: '#14532D',
+                            backgroundColor: rowBg,
+                            color: '#0F172A',
                             border: '1px solid #CBD5E1',
-                            borderLeft: '1.5px solid #94A3B8',
                           }}
                         >
-                          ৳ {formatBDT(totalAmount)}
+                          {isEditable ? (
+                            <div className="inline-flex items-center gap-1 justify-end">
+                              <input
+                                type="number"
+                                min="0"
+                                value={emp.isTotalOverridden ? (emp.customTotalAmount ?? '') : totalAmount === 0 ? '' : totalAmount}
+                                onChange={(e) => handleEmployeeFieldChange('trainer', originalIndex, 'customTotalAmount', e.target.value)}
+                                placeholder={String(totalAmount)}
+                                className={`w-24 px-1.5 py-1 text-xs text-right border rounded font-extrabold ${
+                                  emp.isTotalOverridden
+                                    ? 'border-amber-500 bg-amber-50 text-amber-950'
+                                    : 'border-slate-400 bg-white text-[#0F2942]'
+                                }`}
+                              />
+                              {emp.isTotalOverridden && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleResetTotal('trainer', originalIndex)}
+                                  title="Reset to Auto"
+                                  className="cursor-pointer text-amber-700 hover:text-amber-950 p-0.5"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            `৳ ${formatBDT(totalAmount)}`
+                          )}
                         </td>
                       </tr>
                     );
@@ -906,6 +1441,18 @@ export const OfficialSalaryDocument: React.FC<OfficialSalaryDocumentProps> = ({
                 )}
               </tbody>
             </table>
+            {isEditable && (
+              <div className="p-2.5 bg-slate-100 border border-slate-300 mt-1 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => handleAddRow('trainer')}
+                  className="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#14532D] text-white text-xs font-semibold rounded shadow-xs hover:bg-[#166534]"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>+ Add Trainer Row</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -83,6 +83,9 @@ export function getEmployeeTotalAmount(
   rate: number,
   role?: 'leader' | 'trainer'
 ): number {
+  if (emp.isTotalOverridden && emp.customTotalAmount !== '' && emp.customTotalAmount !== undefined) {
+    return parseNumber(emp.customTotalAmount);
+  }
   const effectiveRole = role || (rate === RATE_TEAM_LEADER ? 'leader' : 'trainer');
   const balance = getEmployeeBalance(emp, rate);
   const bonus = parseNumber(emp.bonus);
